@@ -3,6 +3,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import QtMultimedia
 
 Flickable {
     id: root
@@ -20,31 +21,98 @@ Flickable {
 
     property bool forwardCalls: true
     property bool forwardVipApps: true
-    property string currentFwVersion: "v1.0.0"
+    property string currentFwVersion: BleClient.fwVersion
     property string otaFeedback: ""
 
     function parseWifiQrPayload(payload) {
-        if (!payload || !payload.startsWith("WIFI:")) {
-            root.otaFeedback = "Invalid Wi-Fi QR code format."
+        if (!payload) return false
+        var upper = payload.trim()
+        if (!upper.toUpperCase().startsWith("WIFI:")) {
+            root.otaFeedback = "Not a Wi-Fi QR: " + upper.substring(0, 28)
             return false
         }
-        // Extract S:<ssid> and P:<password> (ignoring escaped \; or \:)
-        var ssidMatch = payload.match(/(?:^|;)S:((?:\\.|[^;])*)/)
-        var passMatch = payload.match(/(?:^|;)P:((?:\\.|[^;])*)/)
 
-        if (ssidMatch && ssidMatch[1].length > 0) {
-            var cleanSsid = ssidMatch[1].replace(/\\([\\;,:])/g, "$1")
-            var cleanPass = passMatch ? passMatch[1].replace(/\\([\\;,:])/g, "$1") : ""
+        var body = upper.substring(5) // strip "WIFI:"
+        var parts = body.split(";")
+        var ssid = ""
+        var pass = ""
 
-            wifiSsidField.text = cleanSsid
-            wifiPassField.text = cleanPass
-            AppSettings.savedWifiSsid = cleanSsid
-            AppSettings.savedWifiPass = cleanPass
-            root.otaFeedback = "Scanned & saved Wi-Fi: " + cleanSsid
+        for (var i = 0; i < parts.length; i++) {
+            var token = parts[i]
+            if (token.startsWith("S:")) {
+                ssid = token.substring(2)
+            } else if (token.startsWith("P:")) {
+                pass = token.substring(2)
+            }
+        }
+
+        if (ssid.length > 0) {
+            wifiSsidField.text = ssid
+            wifiPassField.text = pass
+            AppSettings.savedWifiSsid = ssid
+            AppSettings.savedWifiPass = pass
+            root.otaFeedback = "Scanned & saved Wi-Fi: " + ssid
             return true
         }
-        root.otaFeedback = "Could not find SSID in QR code."
+
+        root.otaFeedback = "No SSID found in: " + upper.substring(0, 32)
         return false
+    }
+
+
+    function weatherCodeToLabel(code) {
+        if (code === 0) return "Clear"
+        if (code <= 3) return "Cloudy"
+        if (code <= 48) return "Fog"
+        if (code <= 67) return "Rain"
+        if (code <= 82) return "Showers"
+        return "Storm"
+    }
+
+    function fetchWeatherAndSync() {
+        var lat = BleClient.lastLat.toFixed(4)
+        var lng = BleClient.lastLng.toFixed(4)
+        var url = "https://open-meteo.com" + lat
+                  + "&longitude=" + lng + "&current_weather=true"
+
+        var xhr = new XMLHttpRequest()
+        xhr.onreadystatechange = function() {
+            if (xhr.readyState === XMLHttpRequest.DONE) {
+                if (xhr.status === 200) {
+                    var json = JSON.parse(xhr.responseText)
+                    if (json.current_weather) {
+                        root.currentTempC = Math.round(json.current_weather.temperature)
+                        root.weatherCond = root.weatherCodeToLabel(json.current_weather.weathercode)
+                    }
+                }
+                root.pushSyncOverBle()
+            }
+        }
+        xhr.open("GET", url)
+        xhr.send()
+    }
+
+    function pushSyncOverBle() {
+        var unixSec = Math.floor(Date.now() / 1000)
+        root.currentTimeStr = Qt.formatTime(new Date(), "hh:mm AP")
+
+        if (BleClient.isConnected) {
+            // REST command: POST /sync:<unix_ts>:<tempC>:<cond>
+            BleClient.post("/sync:" + unixSec + ":" + root.currentTempC + ":" + root.weatherCond)
+            root.syncFeedback = "Synced " + root.currentTimeStr + " & " + root.currentTempC + "°C over BLE!"
+        } else {
+            root.syncFeedback = "Updated local weather (" + root.currentTempC + "°C) — connect BLE to push."
+        }
+    }
+
+    // Auto-sync immediately when keychain connects
+    Connections {
+        target: BleClient
+        function onStateChanged() {
+            if (BleClient.isConnected && root.autoSyncOnConnect) {
+                root.fetchWeatherAndSync()
+            }
+        }
     }
 
 
@@ -118,10 +186,7 @@ Flickable {
                         }
                         MouseArea {
                             anchors.fill: parent
-                            onClicked: {
-                                root.currentTimeStr = Qt.formatTime(new Date(), "hh:mm AP")
-                                root.syncFeedback = "Synced time & " + root.currentTempC + "°C to keychain!"
-                            }
+                            onClicked: root.fetchWeatherAndSync()
                         }
                     }
                 }
@@ -321,14 +386,24 @@ Flickable {
                     MouseArea {
                         anchors.fill: parent
                         onClicked: {
-                            if (wifiSsidField.text.trim().length === 0) {
+                            var ssid = wifiSsidField.text.trim()
+                            var pass = wifiPassField.text
+                            if (ssid.length === 0) {
                                 root.otaFeedback = "Enter a 2.4 GHz Wi-Fi SSID first."
+                                return
+                            }
+                            AppSettings.savedWifiSsid = ssid
+                            AppSettings.savedWifiPass = pass
+
+                            if (BleClient.isConnected) {
+                                BleClient.post("/wifi:" + ssid + ":" + pass)
+                                BleClient.post("/ota/start")
+                                root.otaFeedback = "Sent Wi-Fi & OTA trigger to keychain!"
                             } else {
-                                AppSettings.savedWifiSsid = wifiSsidField.text.trim()
-                                AppSettings.savedWifiPass = wifiPassField.text
-                                root.otaFeedback = "Saved Wi-Fi & queued OTA:START command!"
+                                root.otaFeedback = "Saved Wi-Fi locally — connect keychain to start OTA."
                             }
                         }
+
                     }
                 }
 
@@ -343,7 +418,6 @@ Flickable {
 
     }
 
-    // Wi-Fi QR Scanner Modal Sheet
     Popup {
         id: qrScanPopup
         anchors.centerIn: Overlay.overlay
@@ -351,6 +425,62 @@ Flickable {
         modal: true
         focus: true
         padding: 16
+
+        Timer {
+            id: scanStartDelay
+            interval: 400
+            onTriggered: {
+                QrScanner.active = true
+                scanTimeoutTimer.start()
+            }
+        }
+
+        Timer {
+            id: scanTimeoutTimer
+            interval: 15000 // Scan continuously for 15 seconds before timing out
+            onTriggered: {
+                QrScanner.active = false
+                qrCamera.stop()
+                qrScanPopup.close()
+                root.otaFeedback = "No QR code found — tap 📷 QR to try again."
+            }
+        }
+
+
+
+        onOpened: {
+            QrScanner.videoSink = camOutput.videoSink
+            QrScanner.active = false
+            qrCamera.start()
+            scanStartDelay.start()
+        }
+        onClosed: {
+            scanStartDelay.stop()
+            scanTimeoutTimer.stop()
+            QrScanner.active = false
+            qrCamera.stop()
+        }
+
+        Connections {
+            target: QrScanner
+            function onQrDecoded(payload) {
+                scanTimeoutTimer.stop()
+                if (root.parseWifiQrPayload(payload)) {
+                    qrScanPopup.close()
+                }
+            }
+        }
+
+
+        CaptureSession {
+            id: captureSession
+            camera: Camera {
+                id: qrCamera
+                cameraDevice: MediaDevices.defaultVideoInput
+                focusMode: Camera.FocusModeAutoNear
+            }
+            videoOutput: camOutput
+        }
 
         background: Rectangle {
             radius: 14
@@ -382,56 +512,39 @@ Flickable {
                 }
             }
 
-            // Camera Viewfinder Frame (Hooked to QtMultimedia + ZXing in C++ phase)
             Rectangle {
                 Layout.fillWidth: true
-                height: 190
+                height: 220
                 radius: 10
                 color: Theme.oledBg
                 border.color: Theme.accent
                 border.width: 1.5
+                clip: true
 
-                // Corner reticle guides
+                VideoOutput {
+                    id: camOutput
+                    anchors.fill: parent
+                    fillMode: VideoOutput.PreserveAspectCrop
+                }
+
+                // Target Reticle Overlay
                 Rectangle {
                     anchors.centerIn: parent
-                    width: 120; height: 120; radius: 8
+                    width: 130; height: 130; radius: 10
                     color: "transparent"
                     border.color: Theme.accent
                     border.width: 2
                 }
-
-                Label {
-                    anchors.bottom: parent.bottom
-                    anchors.horizontalCenter: parent.horizontalCenter
-                    anchors.bottomMargin: 10
-                    text: "Point at phone's Wi-Fi Share QR"
-                    font.pixelSize: 11
-                    color: Theme.textSecondary
-                }
             }
 
-            // Desktop / UI Test Button (Simulates scanning a Wi-Fi QR payload)
-            Rectangle {
-                Layout.fillWidth: true
-                height: 38; radius: 8
-                color: Theme.accentSubtle
-                border.color: Theme.accent; border.width: 1
-                Label {
-                    anchors.centerIn: parent
-                    text: "Simulate Scan (Test Sample QR)"
-                    font.pixelSize: 12; font.bold: true
-                    color: Theme.accent
-                }
-                MouseArea {
-                    anchors.fill: parent
-                    onClicked: {
-                        if (root.parseWifiQrPayload("WIFI:T:WPA;S:Tulu_Home_2.4G;P:secret1234;;")) {
-                            qrScanPopup.close()
-                        }
-                    }
-                }
+            Label {
+                Layout.alignment: Qt.AlignHCenter
+                text: "Point camera at the other phone's Wi-Fi QR"
+                font.pixelSize: 11
+                color: Theme.textSecondary
             }
         }
     }
+
 
 }

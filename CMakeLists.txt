@@ -4,7 +4,21 @@ project(espKeyChain VERSION 0.1 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
-find_package(Qt6 REQUIRED COMPONENTS Quick QuickControls2 Bluetooth Positioning Location)
+find_package(Qt6 REQUIRED COMPONENTS Quick QuickControls2 Bluetooth Positioning Location Multimedia Concurrent)
+include(FetchContent)
+set(ZXING_WRAPPERS_QT ON CACHE BOOL "Build Qt wrapper" FORCE)
+set(ZXING_EXAMPLES OFF CACHE BOOL "" FORCE)
+set(ZXING_TESTS OFF CACHE BOOL "" FORCE)
+# Optional: disable barcode writing if you only need QR scanning
+set(ZXING_WRITERS OFF CACHE BOOL "" FORCE)
+
+FetchContent_Declare(
+    ZXing
+    URL https://github.com/zxing-cpp/zxing-cpp/releases/download/v3.2.2/zxing-cpp-3.2.2.tar.gz
+    DOWNLOAD_EXTRACT_TIMESTAMP TRUE
+)
+FetchContent_MakeAvailable(ZXing)
+FetchContent_GetProperties(ZXing)
 
 qt_standard_project_setup(REQUIRES 6.10)
 
@@ -30,6 +44,7 @@ qt_add_qml_module(appespKeyChain
         qml/pages/SyncOtaPage.qml
         qml/theme/AppSettings.qml
     SOURCES src/connectivity/bleclient.h src/connectivity/bleclient.cpp
+    src/media/qrscanner.h src/media/qrscanner.cpp
 )
 
 # Qt for iOS sets MACOSX_BUNDLE_GUI_IDENTIFIER automatically since Qt 6.1.
@@ -50,6 +65,8 @@ target_include_directories(appespKeyChain
     PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/src
         ${CMAKE_CURRENT_SOURCE_DIR}/src/connectivity
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/media
+        # ${CMAKE_BINARY_DIR}/_deps/zxing-src/core/src
 )
 
 
@@ -59,6 +76,9 @@ target_link_libraries(appespKeyChain
     Qt6::Bluetooth
     Qt6::Positioning
     Qt6::Location
+    Qt6::Multimedia
+    ZXing
+    Qt6::Concurrent
 )
 
 if(ANDROID)

@@ -30,6 +30,14 @@ int main(int argc, char *argv[])
         });
     }
 
+    QCameraPermission camPermission;
+    if (app.checkPermission(camPermission) != Qt::PermissionStatus::Granted) {
+        app.requestPermission(camPermission, [](const QPermission &perm) {
+            qDebug() << "[CAM] Camera permission status:" << perm.status();
+        });
+    }
+
+
     QQmlApplicationEngine engine;
     QObject::connect(
         &engine,
