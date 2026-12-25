@@ -15,7 +15,8 @@ Flickable {
     // 0 = Animations, 1 = UPI QR, 2 = ICE
     property int subTab: 0
     property int defaultAnimIndex: 0
-    property int usedStorageKb: 4
+    property string animStatusMsg: ""
+    property int usedStorageKb: Math.max(0, totalStorageKb - BleClient.freeStorageKb)
     readonly property int totalStorageKb: 176
 
     property string upiAmount: ""
@@ -24,12 +25,39 @@ Flickable {
 
     property string iceStatusMsg: ""
 
+    property url pendingFileUrl: ""
+    property string pendingFileName: ""
 
-    ListModel {
-        id: gifModel
-        ListElement { animName: "Robo_Eyes"; frames: 8; sizeKb: 2; isStatic: false }
-        ListElement { animName: "upi_qr";    frames: 1; sizeKb: 1; isStatic: true }
-        ListElement { animName: "emergency"; frames: 1; sizeKb: 1; isStatic: true }
+
+    // ListModel {
+    //     id: gifModel
+    //     ListElement { animName: "Robo_Eyes"; frames: 8; sizeKb: 2; isStatic: false }
+    //     ListElement { animName: "upi_qr";    frames: 1; sizeKb: 1; isStatic: true }
+    //     ListElement { animName: "emergency"; frames: 1; sizeKb: 1; isStatic: true }
+    // }
+
+    function getLabelForId(idStr) {
+        try {
+            var map = JSON.parse(AppSettings.gifNamesJson)
+            if (map[idStr]) return map[idStr]
+        } catch (e) {}
+        return idStr === "1" ? "Default UPI QR" : ("Animation #" + idStr)
+    }
+
+    function setLabelForId(idStr, label) {
+        var map = {}
+        try { map = JSON.parse(AppSettings.gifNamesJson) } catch (e) {}
+        map[idStr] = label
+        AppSettings.gifNamesJson = JSON.stringify(map)
+    }
+
+    function nextAvailableId() {
+        var maxId = 9
+        for (var i = 0; i < BleClient.gifIds.length; i++) {
+            var val = parseInt(BleClient.gifIds[i])
+            if (!isNaN(val) && val > maxId) maxId = val
+        }
+        return maxId + 1
     }
 
     FileDialog {
@@ -40,13 +68,11 @@ Flickable {
             var path = selectedFile.toString()
             var base = path.substring(path.lastIndexOf("/") + 1).replace(/\.[^/.]+$/, "")
             if (base.length === 0) base = "custom_gif"
-            gifModel.append({
-                animName: base.substring(0, 16),
-                frames: 12,
-                sizeKb: 12,
-                isStatic: false
-            })
-            root.usedStorageKb = Math.min(root.totalStorageKb, root.usedStorageKb + 12)
+
+            root.pendingFileUrl = selectedFile
+            root.pendingFileName = base.substring(0, 18)
+            gifNameInput.text = root.pendingFileName
+            uploadPreviewPopup.open()
         }
     }
 
@@ -105,21 +131,21 @@ Flickable {
             }
         }
 
-        // Sub-View 0: Animations Manager
+        // SUB-VIEW 0: ANIMATIONS MANAGER (Numeric IDs + order.txt)
         ColumnLayout {
             Layout.fillWidth: true
             spacing: 12
             visible: root.subTab === 0
 
-            // Pick GIF / Image Button
             Rectangle {
                 Layout.fillWidth: true
                 height: 46
                 radius: 10
+                opacity: BleClient.isConnected ? 1.0 : 0.5
                 color: Theme.accent
                 Label {
                     anchors.centerIn: parent
-                    text: "+ Pick GIF / Image File"
+                    text: "+ Upload GIF / Image to Keychain"
                     font.pixelSize: 13
                     font.bold: true
                     color: Theme.accentText
@@ -128,6 +154,14 @@ Flickable {
                     anchors.fill: parent
                     onClicked: filePicker.open()
                 }
+            }
+
+            Label {
+                visible: root.animStatusMsg.length > 0
+                text: root.animStatusMsg
+                font.pixelSize: 11; font.bold: true
+                color: Theme.success
+                Layout.leftMargin: 4
             }
 
             // LittleFS Storage Bar Card
@@ -174,36 +208,35 @@ Flickable {
             }
 
             Label {
-                text: "STORED ON KEYCHAIN (" + gifModel.count + ")"
+                text: "CAROUSEL ORDER (" + BleClient.gifIds.length + " ITEMS)"
                 font.pixelSize: 11; font.bold: true
                 color: Theme.textSecondary
                 Layout.leftMargin: 4
             }
 
-            // Stored GIFs List
+            // Live Ordered List from BleClient.gifIds
             Repeater {
-                model: gifModel
+                model: BleClient.gifIds
 
                 Rectangle {
                     id: gifRow
-                    required property string animName
-                    required property int frames
-                    required property int sizeKb
-                    required property bool isStatic
+                    required property string modelData
                     required property int index
+                    readonly property int numericId: parseInt(modelData)
+                    readonly property bool isDefault: BleClient.defaultGifId === numericId
 
                     Layout.fillWidth: true
                     height: 58
                     radius: 10
                     color: Theme.surface
-                    border.color: root.defaultAnimIndex === gifRow.index ? Theme.accent : Theme.border
+                    border.color: gifRow.isDefault ? Theme.accent : Theme.border
                     border.width: 1
 
                     RowLayout {
                         anchors.fill: parent
                         anchors.leftMargin: 12
                         anchors.rightMargin: 10
-                        spacing: 10
+                        spacing: 6
 
                         Rectangle {
                             width: 44; height: 26; radius: 4
@@ -211,7 +244,7 @@ Flickable {
                             border.color: Theme.border; border.width: 1
                             Label {
                                 anchors.centerIn: parent
-                                text: gifRow.isStatic ? "CARD" : "GIF"
+                                text: "ID " + gifRow.modelData
                                 font.pixelSize: 9; font.bold: true; font.family: "Monospace"
                                 color: Theme.oledPixel
                             }
@@ -221,53 +254,83 @@ Flickable {
                             Layout.fillWidth: true
                             spacing: 2
                             Label {
-                                text: gifRow.animName
+                                text: root.getLabelForId(gifRow.modelData)
                                 font.pixelSize: 13; font.bold: true
                                 color: Theme.textPrimary
+                                elide: Text.ElideRight
+                                Layout.fillWidth: true
                             }
                             Label {
-                                text: (gifRow.isStatic ? "Static Card" : (gifRow.frames + " frames"))
-                                      + " • " + gifRow.sizeKb + " KB"
+                                text: gifRow.isDefault ? "Default Boot Screen" : ("Slot #" + (gifRow.index + 1))
                                 font.pixelSize: 11
                                 color: Theme.textMuted
                             }
                         }
 
-                        // Set Default Star
+                        // Move Up (PUT /gifs/order:...)
                         Rectangle {
-                            width: 32; height: 32; radius: 8
-                            color: root.defaultAnimIndex === gifRow.index ? Theme.accentSubtle : Theme.bg
-                            Label {
-                                anchors.centerIn: parent
-                                text: root.defaultAnimIndex === gifRow.index ? "★" : "☆"
-                                font.pixelSize: 15
-                                color: root.defaultAnimIndex === gifRow.index ? Theme.accent : Theme.textSecondary
-                            }
+                            width: 28; height: 32; radius: 8
+                            color: Theme.bg
+                            opacity: gifRow.index > 0 ? 1.0 : 0.35
+                            Label { anchors.centerIn: parent; text: "↑"; font.pixelSize: 13; font.bold: true; color: Theme.textPrimary }
                             MouseArea {
                                 anchors.fill: parent
-                                onClicked: root.defaultAnimIndex = gifRow.index
+                                enabled: gifRow.index > 0 && BleClient.isConnected
+                                onClicked: {
+                                    var arr = BleClient.gifIds.slice()
+                                    var tmp = arr[gifRow.index - 1]
+                                    arr[gifRow.index - 1] = arr[gifRow.index]
+                                    arr[gifRow.index] = tmp
+                                    BleClient.put("/gifs/order:" + arr.join(","))
+                                }
                             }
                         }
 
-                        // Delete Trash
+                        // Move Down (PUT /gifs/order:...)
                         Rectangle {
-                            width: 32; height: 32; radius: 8
+                            width: 28; height: 32; radius: 8
                             color: Theme.bg
+                            opacity: gifRow.index < BleClient.gifIds.length - 1 ? 1.0 : 0.35
+                            Label { anchors.centerIn: parent; text: "↓"; font.pixelSize: 13; font.bold: true; color: Theme.textPrimary }
+                            MouseArea {
+                                anchors.fill: parent
+                                enabled: gifRow.index < BleClient.gifIds.length - 1 && BleClient.isConnected
+                                onClicked: {
+                                    var arr = BleClient.gifIds.slice()
+                                    var tmp = arr[gifRow.index + 1]
+                                    arr[gifRow.index + 1] = arr[gifRow.index]
+                                    arr[gifRow.index] = tmp
+                                    BleClient.put("/gifs/order:" + arr.join(","))
+                                }
+                            }
+                        }
+
+                        // Set Default Star (PUT /settings/default:<id>)
+                        Rectangle {
+                            width: 30; height: 32; radius: 8
+                            color: gifRow.isDefault ? Theme.accentSubtle : Theme.bg
                             Label {
                                 anchors.centerIn: parent
-                                text: "🗑"
-                                font.pixelSize: 13
-                                color: Theme.danger
+                                text: gifRow.isDefault ? "★" : "☆"
+                                font.pixelSize: 15
+                                color: gifRow.isDefault ? Theme.accent : Theme.textSecondary
                             }
                             MouseArea {
                                 anchors.fill: parent
-                                onClicked: {
-                                    root.usedStorageKb = Math.max(0, root.usedStorageKb - gifRow.sizeKb)
-                                    gifModel.remove(gifRow.index)
-                                    if (root.defaultAnimIndex >= gifModel.count) {
-                                        root.defaultAnimIndex = Math.max(0, gifModel.count - 1)
-                                    }
-                                }
+                                enabled: BleClient.isConnected
+                                onClicked: BleClient.put("/settings/default:" + gifRow.modelData)
+                            }
+                        }
+
+                        // Delete Trash (DELETE /gifs/<id>)
+                        Rectangle {
+                            width: 30; height: 32; radius: 8
+                            color: Theme.bg
+                            Label { anchors.centerIn: parent; text: "🗑"; font.pixelSize: 13; color: Theme.danger }
+                            MouseArea {
+                                anchors.fill: parent
+                                enabled: BleClient.isConnected
+                                onClicked: BleClient.del("/gifs/" + gifRow.modelData)
                             }
                         }
                     }
@@ -718,4 +781,137 @@ Flickable {
         }
 
     }
+
+    // GIF Preview & Custom Name Modal Sheet
+    Popup {
+        id: uploadPreviewPopup
+        anchors.centerIn: Overlay.overlay
+        width: Math.min(340, root.width - 32)
+        modal: true
+        focus: true
+        padding: 16
+
+        onClosed: previewAnim.playing = false
+        onOpened: previewAnim.playing = true
+
+        background: Rectangle {
+            radius: 14
+            color: Theme.surface
+            border.color: Theme.border
+            border.width: 1
+        }
+
+        ColumnLayout {
+            width: parent.width
+            spacing: 12
+
+            RowLayout {
+                Layout.fillWidth: true
+                Label {
+                    text: "Preview & Name Animation"
+                    font.pixelSize: 14; font.bold: true
+                    color: Theme.textPrimary
+                    Layout.fillWidth: true
+                }
+                Label {
+                    text: "✕"
+                    font.pixelSize: 15; font.bold: true
+                    color: Theme.textSecondary
+                    MouseArea {
+                        anchors.fill: parent
+                        onClicked: uploadPreviewPopup.close()
+                    }
+                }
+            }
+
+            // 128x64 Aspect OLED Preview Box
+            Rectangle {
+                Layout.fillWidth: true
+                height: 130
+                radius: 10
+                color: Theme.oledBg
+                border.color: Theme.border
+                border.width: 1.5
+
+                AnimatedImage {
+                    id: previewAnim
+                    anchors.centerIn: parent
+                    width: 216
+                    height: 108
+                    source: root.pendingFileUrl
+                    fillMode: Image.PreserveAspectFit
+                    smooth: false
+                }
+            }
+
+            // Custom GIF Name TextField
+            ColumnLayout {
+                Layout.fillWidth: true
+                spacing: 4
+
+                Label {
+                    text: "DISPLAY NAME"
+                    font.pixelSize: 10; font.bold: true
+                    color: Theme.textSecondary
+                }
+
+                TextField {
+                    id: gifNameInput
+                    Layout.fillWidth: true
+                    placeholderText: "Enter animation name..."
+                    maximumLength: 20
+                    color: Theme.textPrimary
+                    font.pixelSize: 13
+                    background: Rectangle {
+                        radius: 8; color: Theme.bg
+                        border.color: gifNameInput.activeFocus ? Theme.accent : Theme.border
+                    }
+                }
+            }
+
+            // Send via Bluetooth Button
+            Rectangle {
+                Layout.fillWidth: true
+                height: 42
+                radius: 8
+                opacity: BleClient.isConnected ? 1.0 : 0.5
+                color: Theme.accent
+
+                Label {
+                    anchors.centerIn: parent
+                    text: BleClient.isConnected ? "📡 Send via Bluetooth" : "Connect Keychain First"
+                    font.pixelSize: 13
+                    font.bold: true
+                    color: Theme.accentText
+                }
+
+                MouseArea {
+                    anchors.fill: parent
+                    enabled: BleClient.isConnected
+                    onClicked: {
+                        var customName = gifNameInput.text.trim()
+                        if (customName.length === 0) customName = "Custom GIF"
+
+                        var newId = root.nextAvailableId()
+                        var kgifBytes = KgifEncoder.encodeMediaFile(root.pendingFileUrl, newId, 24)
+                        if (kgifBytes.byteLength === 0) {
+                            root.animStatusMsg = "Failed to encode selected file."
+                            uploadPreviewPopup.close()
+                            return
+                        }
+
+                        root.setLabelForId(newId.toString(), customName)
+                        BleClient.post("/gifs/" + newId + ":" + kgifBytes.byteLength)
+                        BleClient.sendBinaryChunks(kgifBytes)
+                        BleClient.post("/gifs/commit")
+
+                        root.animStatusMsg = "Sent '" + customName + "' (ID #" + newId + ")"
+                        uploadPreviewPopup.close()
+                    }
+                }
+            }
+        }
+    }
+
+
 }

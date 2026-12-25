@@ -22,6 +22,16 @@ QtObject {
     property alias savedWifiSsid: wifiStore.savedWifiSsid
     property alias savedWifiPass: wifiStore.savedWifiPass
 
+    // 5. Local GIF ID -> Friendly Name Map (JSON string)
+    property alias gifNamesJson: gifStore.gifNamesJson
+
+    property Settings _gifStore: Settings {
+        id: gifStore
+        category: "gif_labels"
+        property string gifNamesJson: '{"1":"Default UPI QR","10":"Robo_Eyes"}'
+    }
+
+
     property Settings _uiStore: Settings {
         id: uiStore
         category: "appearance"

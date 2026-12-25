@@ -6,11 +6,9 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
 find_package(Qt6 REQUIRED COMPONENTS Quick QuickControls2 Bluetooth Positioning Location Multimedia Concurrent)
 include(FetchContent)
-set(ZXING_WRAPPERS_QT ON CACHE BOOL "Build Qt wrapper" FORCE)
 set(ZXING_EXAMPLES OFF CACHE BOOL "" FORCE)
 set(ZXING_TESTS OFF CACHE BOOL "" FORCE)
-# Optional: disable barcode writing if you only need QR scanning
-set(ZXING_WRITERS OFF CACHE BOOL "" FORCE)
+set(ZXING_WRITERS ON CACHE BOOL "" FORCE)
 
 FetchContent_Declare(
     ZXing
@@ -45,6 +43,7 @@ qt_add_qml_module(appespKeyChain
         qml/theme/AppSettings.qml
     SOURCES src/connectivity/bleclient.h src/connectivity/bleclient.cpp
     src/media/qrscanner.h src/media/qrscanner.cpp
+    src/media/kgifencoder.h src/media/kgifencoder.cpp
 )
 
 # Qt for iOS sets MACOSX_BUNDLE_GUI_IDENTIFIER automatically since Qt 6.1.
