@@ -8,6 +8,8 @@
 #include <QBluetoothUuid>
 #include <QQmlEngine>
 #include <QTimer>
+#include <QGeoPositionInfoSource>
+#include <QSettings>
 
 class BleClient : public QObject {
     Q_OBJECT
@@ -17,8 +19,15 @@ class BleClient : public QObject {
     Q_PROPERTY(bool isScanning READ isScanning NOTIFY stateChanged)
     Q_PROPERTY(bool isConnected READ isConnected NOTIFY stateChanged)
     Q_PROPERTY(QString statusText READ statusText NOTIFY stateChanged)
-    Q_PROPERTY(int rssiDbm READ rssiDbm NOTIFY rssiChanged)
+
+    Q_PROPERTY(int smoothedRssi READ smoothedRssi NOTIFY rssiChanged)
     Q_PROPERTY(int signalPercent READ signalPercent NOTIFY rssiChanged)
+    Q_PROPERTY(bool highAccuracyGps READ highAccuracyGps NOTIFY gpsModeChanged)
+
+    Q_PROPERTY(double lastLat READ lastLat NOTIFY lastLocationChanged)
+    Q_PROPERTY(double lastLng READ lastLng NOTIFY lastLocationChanged)
+    Q_PROPERTY(int uncertaintyMeters READ uncertaintyMeters NOTIFY lastLocationChanged)
+    Q_PROPERTY(QString lastSeenTime READ lastSeenTime NOTIFY lastLocationChanged)
 
     Q_PROPERTY(int batteryPercent READ batteryPercent NOTIFY infoUpdated)
     Q_PROPERTY(QString fwVersion READ fwVersion NOTIFY infoUpdated)
@@ -36,13 +45,26 @@ public:
     bool isScanning() const { return m_scanning; }
     bool isConnected() const { return m_connected; }
     QString statusText() const { return m_statusText; }
-    int rssiDbm() const { return m_rssiDbm; }
-    int signalPercent() const { return qBound(0, 2 * (m_rssiDbm + 100), 100); }
+
+    int smoothedRssi() const { return m_smoothedRssi; }
+    int signalPercent() const { return qBound(0, 2 * (m_smoothedRssi + 100), 100); }
+    bool highAccuracyGps() const { return m_highAccuracyGps; }
+
+    double lastLat() const { return m_lastLat; }
+    double lastLng() const { return m_lastLng; }
+    int uncertaintyMeters() const { return m_uncertaintyMeters; }
+    QString lastSeenTime() const { return m_lastSeenTime; }
 
     int batteryPercent() const { return m_batteryPercent; }
     QString fwVersion() const { return m_fwVersion; }
     int freeStorageKb() const { return m_freeStorageKb; }
     QStringList gifIds() const { return m_gifIds; }
+
+    int brightnessLevel() const { return m_brightnessLevel; }
+    int volumeLevel() const { return m_volumeLevel; }
+    int timeoutSec() const { return m_timeoutSec; }
+    bool autoCycle() const { return m_autoCycle; }
+    int defaultGifId() const { return m_defaultGifId; }
 
     // REST-style GATT command helpers
     Q_INVOKABLE void get(const QString &route);
@@ -51,20 +73,18 @@ public:
     Q_INVOKABLE void del(const QString &route);
     Q_INVOKABLE void sendRawCommand(const QString &cmd);
     Q_INVOKABLE void sendBinaryChunks(const QByteArray &data);
-    int brightnessLevel() const { return m_brightnessLevel; }
-    int volumeLevel() const { return m_volumeLevel; }
-    int timeoutSec() const { return m_timeoutSec; }
-    bool autoCycle() const { return m_autoCycle; }
-    int defaultGifId() const { return m_defaultGifId; }
 
     Q_INVOKABLE void startScan();
     Q_INVOKABLE void disconnectDevice();
+    Q_INVOKABLE void dropManualPin();
 
 
 signals:
     void stateChanged();
     void eventReceived(const QString &payload);
     void rssiChanged();
+    void gpsModeChanged();
+    void lastLocationChanged();
     void infoUpdated();
     void ringPhoneRequested();
 
@@ -98,7 +118,20 @@ private:
     bool m_connected = false;
     QString m_statusText = "Disconnected";
     QTimer *m_rssiTimer = nullptr;
-    int m_rssiDbm = -60;
+    QGeoPositionInfoSource *m_gps = nullptr;
+    int m_rssiSamples[3] = {-60, -60, -60};
+    int m_sampleIdx = 0;
+    int m_smoothedRssi = -60;
+
+    bool m_highAccuracyGps = false;
+    double m_liveLat = 22.5726;
+    double m_liveLng = 88.3639;
+    bool m_hasLiveFix = false;
+
+    double m_lastLat = 22.5726;
+    double m_lastLng = 88.3639;
+    int m_uncertaintyMeters = 14;
+    QString m_lastSeenTime = "Not recorded yet";
 
     int m_batteryPercent = 100;
     QString m_fwVersion = "v1.0.0";
@@ -115,4 +148,7 @@ private:
     void connectToDevice(const QBluetoothDeviceInfo &info);
     void setStatus(const QString &text, bool scanning, bool connected);
     void parseIncomingEvent(const QString &msg);
+    void setGpsAccuracyMode(bool highAccuracy);
+    void loadSavedLocation();
+    void saveCurrentLocationPin(int rssiForRadius);
 };

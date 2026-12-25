@@ -21,6 +21,15 @@ int main(int argc, char *argv[])
         });
     }
 
+    QLocationPermission locPermission;
+    locPermission.setAccuracy(QLocationPermission::Precise);
+    locPermission.setAvailability(QLocationPermission::WhenInUse);
+    if (app.checkPermission(locPermission) != Qt::PermissionStatus::Granted) {
+        app.requestPermission(locPermission, [](const QPermission &perm) {
+            qDebug() << "[GPS] Location permission status:" << perm.status();
+        });
+    }
+
     QQmlApplicationEngine engine;
     QObject::connect(
         &engine,

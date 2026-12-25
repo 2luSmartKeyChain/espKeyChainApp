@@ -14,7 +14,7 @@ Flickable {
     // State Properties (Later bound to C++ BleClient)
     property bool isConnected: BleClient.isConnected
     property int batteryPercent: BleClient.batteryPercent
-    property int rssiDbm: BleClient.rssiDbm
+    property int rssiDbm: BleClient.smoothedRssi
     property int freeStorageKb: BleClient.freeStorageKb
     property string activeAnimName: "ID #" + BleClient.defaultGifId
 

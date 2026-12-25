@@ -3,6 +3,8 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import QtPositioning
+import QtLocation
 
 Flickable {
     id: root
@@ -12,14 +14,14 @@ Flickable {
     boundsBehavior: Flickable.StopAtBounds
 
     // Mock Last-Seen GPS & Live RSSI State (Later bound to C++ BleClient)
-    property double lastLat: 22.5726
-    property double lastLng: 88.3639
-    property int uncertaintyMeters: 14
-    property string lastSeenPlace: "Sector V, Salt Lake, Kolkata"
-    property string lastSeenTime: "Today, 08:15 PM"
+    property double lastLat: BleClient.lastLat
+    property double lastLng: BleClient.lastLng
+    property string lastLocName: "N/A"
+    property int uncertaintyMeters: BleClient.uncertaintyMeters
+    property string lastSeenTime: BleClient.lastSeenTime
 
-    property bool inRange: true
-    property int liveRssi: -62
+    property bool inRange: BleClient.isConnected
+    property int liveRssi: BleClient.smoothedRssi
     property bool isRinging: false
 
     ColumnLayout {
@@ -38,6 +40,16 @@ Flickable {
             Layout.leftMargin: 4
         }
 
+        // Adaptive GPS Mode Badge (30s Eco vs 2s High-Accuracy)
+        Label {
+            visible: BleClient.isConnected
+            text: BleClient.highAccuracyGps ? "GPS: 2s High-Acc" : "GPS: 30s Eco"
+            font.pixelSize: 10
+            font.bold: true
+            font.family: "Monospace"
+            color: BleClient.highAccuracyGps ? Theme.warning : Theme.success
+        }
+
         // CARD 1: LAST-SEEN GPS PIN & UNCERTAINTY RADIUS
         Rectangle {
             Layout.fillWidth: true
@@ -54,73 +66,207 @@ Flickable {
                 spacing: 10
 
                 // Stylized Vector Map & Radius Canvas
+                // Rectangle {
+                //     Layout.fillWidth: true
+                //     height: 190
+                //     radius: 10
+                //     color: Theme.bg
+                //     border.color: Theme.border
+                //     border.width: 1
+                //     clip: true
+
+                //     Canvas {
+                //         id: mapCanvas
+                //         anchors.fill: parent
+                //         onPaint: {
+                //             var ctx = getContext("2d")
+                //             ctx.clearRect(0, 0, width, height)
+
+                //             // Subtle coordinate grid lines
+                //             ctx.strokeStyle = Theme.isDark ? "#1E242D" : "#E2E8F0"
+                //             ctx.lineWidth = 1
+                //             for (var x = 24; x < width; x += 32) {
+                //                 ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, height); ctx.stroke()
+                //             }
+                //             for (var y = 24; y < height; y += 32) {
+                //                 ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(width, y); ctx.stroke()
+                //             }
+
+                //             // Stylized road lines
+                //             ctx.strokeStyle = Theme.isDark ? "#2A323E" : "#CBD5E1"
+                //             ctx.lineWidth = 4
+                //             ctx.beginPath()
+                //             ctx.moveTo(0, height * 0.65)
+                //             ctx.quadraticCurveTo(width * 0.45, height * 0.45, width, height * 0.25)
+                //             ctx.stroke()
+
+                //             ctx.beginPath()
+                //             ctx.moveTo(width * 0.35, 0)
+                //             ctx.lineTo(width * 0.62, height)
+                //             ctx.stroke()
+                //         }
+
+                //         Connections {
+                //             target: Theme
+                //             function onIsDarkChanged() { mapCanvas.requestPaint() }
+                //         }
+                //     }
+
+                //     // Translucent Uncertainty Radius Circle
+                //     Rectangle {
+                //         anchors.centerIn: parent
+                //         width: Math.min(150, Math.max(46, root.uncertaintyMeters * 4))
+                //         height: width
+                //         radius: width / 2
+                //         color: Qt.rgba(0.0, 0.89, 1.0, 0.14)
+                //         border.color: Theme.accent
+                //         border.width: 1.5
+                //     }
+
+                //     // Center GPS Pin Marker
+                //     Rectangle {
+                //         anchors.centerIn: parent
+                //         width: 16; height: 16; radius: 8
+                //         color: Theme.accent
+                //         border.color: Theme.surface
+                //         border.width: 3
+                //     }
+
+                //     // Radius Badge (Top-Right)
+                //     Rectangle {
+                //         anchors.top: parent.top
+                //         anchors.right: parent.right
+                //         anchors.margins: 8
+                //         implicitWidth: radLbl.implicitWidth + 14
+                //         implicitHeight: 22
+                //         radius: 11
+                //         color: Theme.surface
+                //         border.color: Theme.border; border.width: 1
+
+                //         Label {
+                //             id: radLbl
+                //             anchors.centerIn: parent
+                //             text: "~" + root.uncertaintyMeters + "m radius"
+                //             font.pixelSize: 10; font.bold: true; font.family: "Monospace"
+                //             color: Theme.accent
+                //         }
+                //     }
+
+                //     // Lat/Lng Pill (Bottom-Left)
+                //     Rectangle {
+                //         anchors.bottom: parent.bottom
+                //         anchors.left: parent.left
+                //         anchors.margins: 8
+                //         implicitWidth: coordLbl.implicitWidth + 14
+                //         implicitHeight: 22
+                //         radius: 6
+                //         color: Theme.surface
+                //         border.color: Theme.border; border.width: 1
+
+                //         Label {
+                //             id: coordLbl
+                //             anchors.centerIn: parent
+                //             text: root.lastLat.toFixed(4) + "°N, " + root.lastLng.toFixed(4) + "°E"
+                //             font.pixelSize: 10; font.family: "Monospace"
+                //             color: Theme.textSecondary
+                //         }
+                //     }
+                // }
+
+                // Embedded Interactive Map + "Open in Google Maps" Button
                 Rectangle {
                     Layout.fillWidth: true
-                    height: 190
+                    height: 220
                     radius: 10
                     color: Theme.bg
                     border.color: Theme.border
                     border.width: 1
                     clip: true
 
-                    Canvas {
-                        id: mapCanvas
+                    Plugin{
+                        id: osmPlugin
+                        name: "osm"
+                    }
+
+                    Map {
+                        id: finderMap
                         anchors.fill: parent
-                        onPaint: {
-                            var ctx = getContext("2d")
-                            ctx.clearRect(0, 0, width, height)
+                        plugin: osmPlugin
 
-                            // Subtle coordinate grid lines
-                            ctx.strokeStyle = Theme.isDark ? "#1E242D" : "#E2E8F0"
-                            ctx.lineWidth = 1
-                            for (var x = 24; x < width; x += 32) {
-                                ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, height); ctx.stroke()
+                        readonly property geoCoordinate targetCoord: QtPositioning.coordinate(root.lastLat, root.lastLng)
+
+                        center: targetCoord
+                        zoomLevel: 17
+
+                        activeMapType: supportedMapTypes.find(t => t.style === MapType.CustomMap)
+                                       ?? supportedMapTypes[supportedMapTypes.length - 1]
+                                       ?? activeMapType
+
+                        GeocodeModel{
+                            plugin: osmPlugin
+                            query: finderMap.targetCoord
+                            autoUpdate: true
+
+                            onLocationsChanged: {
+                                if (count > 0) {
+                                    let addr = get(0).address
+                                    // Pick the best available detail (street/district/city) or full text
+                                    root.lastLocName = addr.text || [addr.street, addr.district, addr.city].filter(Boolean).join(", ")
+                                }
                             }
-                            for (var y = 24; y < height; y += 32) {
-                                ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(width, y); ctx.stroke()
-                            }
-
-                            // Stylized road lines
-                            ctx.strokeStyle = Theme.isDark ? "#2A323E" : "#CBD5E1"
-                            ctx.lineWidth = 4
-                            ctx.beginPath()
-                            ctx.moveTo(0, height * 0.65)
-                            ctx.quadraticCurveTo(width * 0.45, height * 0.45, width, height * 0.25)
-                            ctx.stroke()
-
-                            ctx.beginPath()
-                            ctx.moveTo(width * 0.35, 0)
-                            ctx.lineTo(width * 0.62, height)
-                            ctx.stroke()
                         }
 
-                        Connections {
-                            target: Theme
-                            function onIsDarkChanged() { mapCanvas.requestPaint() }
+                        MapCircle {
+                            center: finderMap.targetCoord
+                            radius: root.uncertaintyMeters
+                            color: Qt.rgba(0.0, 0.89, 1.0, 0.18)
+                            border.color: Theme.accent
+                            border.width: 2
+                        }
+
+                        MapQuickItem {
+                            coordinate: finderMap.targetCoord
+                            anchorPoint: Qt.point(pinDot.width / 2, pinDot.height / 2)
+
+                            sourceItem: Rectangle {
+                                id: pinDot
+                                width: 18
+                                height: 18
+                                radius: 9
+                                color: Theme.accent
+                                border.color: "#FFFFFF"
+                                border.width: 3
+                            }
+                        }
+
+                        PinchHandler {
+                            id: pinch
+                            target: null
+                            property geoCoordinate startCentroid
+                            onActiveChanged: if (active) startCentroid = finderMap.toCoordinate(pinch.centroid.position, false)
+                            onScaleChanged: (delta) => {
+                                finderMap.zoomLevel += Math.log2(delta)
+                                finderMap.alignCoordinateToPoint(startCentroid, pinch.centroid.position)
+                            }
+                        }
+
+                        DragHandler {
+                            target: null
+                            onTranslationChanged: (delta) => finderMap.pan(-delta.x, -delta.y)
+                        }
+
+                        WheelHandler {
+                            acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
+                            rotationScale: 1 / 120
+                            property: "zoomLevel"
                         }
                     }
 
-                    // Translucent Uncertainty Radius Circle
-                    Rectangle {
-                        anchors.centerIn: parent
-                        width: Math.min(150, Math.max(46, root.uncertaintyMeters * 4))
-                        height: width
-                        radius: width / 2
-                        color: Qt.rgba(0.0, 0.89, 1.0, 0.14)
-                        border.color: Theme.accent
-                        border.width: 1.5
-                    }
 
-                    // Center GPS Pin Marker
-                    Rectangle {
-                        anchors.centerIn: parent
-                        width: 16; height: 16; radius: 8
-                        color: Theme.accent
-                        border.color: Theme.surface
-                        border.width: 3
-                    }
 
-                    // Radius Badge (Top-Right)
+
+
+                    // Top-Right Radius Badge
                     Rectangle {
                         anchors.top: parent.top
                         anchors.right: parent.right
@@ -140,26 +286,60 @@ Flickable {
                         }
                     }
 
-                    // Lat/Lng Pill (Bottom-Left)
+                    // Bottom-Left "Open in Google Maps" Pill Button
                     Rectangle {
                         anchors.bottom: parent.bottom
                         anchors.left: parent.left
                         anchors.margins: 8
-                        implicitWidth: coordLbl.implicitWidth + 14
-                        implicitHeight: 22
-                        radius: 6
+                        implicitWidth: gmapLbl.implicitWidth + 16
+                        implicitHeight: 28
+                        radius: 14
+                        color: Theme.surface
+                        border.color: Theme.accent; border.width: 1
+
+                        Label {
+                            id: gmapLbl
+                            anchors.centerIn: parent
+                            text: "🗺 Open in Google Maps"
+                            font.pixelSize: 11; font.bold: true
+                            color: Theme.accent
+                        }
+
+                        MouseArea {
+                            anchors.fill: parent
+                            onClicked: {
+                                var query = root.lastLat + "," + root.lastLng
+                                Qt.openUrlExternally("geo:" + query + "?q=" + query + "(2lu+Keychain)")
+                            }
+                        }
+                    }
+
+                    // Bottom-Right Re-Center Pin Button
+                    Rectangle {
+                        anchors.bottom: parent.bottom
+                        anchors.right: parent.right
+                        anchors.margins: 8
+                        width: 28; height: 28; radius: 14
                         color: Theme.surface
                         border.color: Theme.border; border.width: 1
 
                         Label {
-                            id: coordLbl
                             anchors.centerIn: parent
-                            text: root.lastLat.toFixed(4) + "°N, " + root.lastLng.toFixed(4) + "°E"
-                            font.pixelSize: 10; font.family: "Monospace"
-                            color: Theme.textSecondary
+                            text: "⌖"
+                            font.pixelSize: 14; font.bold: true
+                            color: Theme.accent
+                        }
+                        MouseArea {
+                            anchors.fill: parent
+                            onClicked: {
+                                finderMap.center = QtPositioning.coordinate(root.lastLat, root.lastLng)
+                                finderMap.zoomLevel = 17
+                            }
                         }
                     }
                 }
+
+
 
                 // Location Address & Timestamp Row
                 RowLayout {
@@ -170,7 +350,7 @@ Flickable {
                         Layout.fillWidth: true
                         spacing: 2
                         Label {
-                            text: root.lastSeenPlace
+                            text: root.lastLocName
                             font.pixelSize: 13; font.bold: true
                             color: Theme.textPrimary
                             elide: Text.ElideRight
@@ -198,8 +378,9 @@ Flickable {
                         MouseArea {
                             anchors.fill: parent
                             onClicked: {
-                                root.uncertaintyMeters = Math.floor(8 + Math.random() * 22)
-                                root.lastSeenTime = "Just now (RSSI -85 dBm)"
+                                // root.uncertaintyMeters = Math.floor(8 + Math.random() * 22)
+                                // root.lastSeenTime = "Just now (RSSI -85 dBm)"
+                                BleClient.dropManualPin()
                                 mapCanvas.requestPaint()
                             }
                         }
@@ -218,6 +399,7 @@ Flickable {
         }
 
         Rectangle {
+            id: radarCard
             Layout.fillWidth: true
             implicitHeight: radarCol.implicitHeight + 24
             radius: 12
@@ -250,7 +432,7 @@ Flickable {
                     Layout.fillWidth: true
 
                     Label {
-                        text: root.inRange ? ("RSSI: " + root.liveRssi + " dBm") : "Signal Lost"
+                        text: root.inRange ? ("Signal: " + BleClient.signalPercent + "% (" + root.liveRssi + " dBm)") : "Signal Lost"
                         font.pixelSize: 13; font.bold: true; font.family: "Monospace"
                         color: Theme.textPrimary
                         Layout.fillWidth: true
@@ -261,15 +443,15 @@ Flickable {
                         implicitHeight: 24
                         radius: 12
                         color: Theme.bg
-                        border.color: parent.parent.parent.heatColor
+                        border.color: radarCard.heatColor
                         border.width: 1
 
                         Label {
                             id: heatLbl
                             anchors.centerIn: parent
-                            text: parent.parent.parent.parent.heatLabel
+                            text: radarCard.heatLabel
                             font.pixelSize: 10; font.bold: true; font.family: "Monospace"
-                            color: parent.parent.parent.parent.heatColor
+                            color: radarCard.heatColor
                         }
                     }
                 }
@@ -284,38 +466,38 @@ Flickable {
                     border.width: 1
 
                     Rectangle {
-                        width: root.inRange ? (parent.width * parent.parent.parent.proximityRatio) : 0
+                        width: root.inRange ? (parent.width * radarCard.proximityRatio) : 0
                         height: parent.height
                         radius: 6
-                        color: parent.parent.parent.heatColor
+                        color: radarCard.heatColor
                         Behavior on width { NumberAnimation { duration: 200 } }
                     }
                 }
 
-                // Desktop Test Simulator Slider (Drag to preview Cold -> Warm -> Very Hot)
-                RowLayout {
-                    Layout.fillWidth: true
-                    spacing: 8
+                // // Desktop Test Simulator Slider (Drag to preview Cold -> Warm -> Very Hot)
+                // RowLayout {
+                //     Layout.fillWidth: true
+                //     spacing: 8
 
-                    Label {
-                        text: "Test RSSI:"
-                        font.pixelSize: 11
-                        color: Theme.textMuted
-                    }
+                //     Label {
+                //         text: "Test RSSI:"
+                //         font.pixelSize: 11
+                //         color: Theme.textMuted
+                //     }
 
-                    Slider {
-                        id: rssiSimSlider
-                        Layout.fillWidth: true
-                        from: -95
-                        to: -45
-                        stepSize: 1
-                        value: root.liveRssi
-                        onMoved: {
-                            root.inRange = true
-                            root.liveRssi = value
-                        }
-                    }
-                }
+                //     Slider {
+                //         id: rssiSimSlider
+                //         Layout.fillWidth: true
+                //         from: -95
+                //         to: -45
+                //         stepSize: 1
+                //         value: root.liveRssi
+                //         onMoved: {
+                //             root.inRange = true
+                //             root.liveRssi = value
+                //         }
+                //     }
+                // }
 
                 // Ring Keychain Now Button
                 Rectangle {
@@ -338,7 +520,10 @@ Flickable {
                     MouseArea {
                         anchors.fill: parent
                         enabled: root.inRange
-                        onClicked: root.isRinging = !root.isRinging
+                        onClicked: {
+                            root.isRinging = !root.isRinging
+                            BleClient.post(root.isRinging ? "/alarm/esp:1" : "/alarm/esp:0")
+                        }
                     }
                 }
             }

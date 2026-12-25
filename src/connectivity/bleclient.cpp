@@ -8,6 +8,20 @@ BleClient::BleClient(QObject *parent) : QObject(parent) {
     m_rssiTimer = new QTimer(this);
     m_rssiTimer->setInterval(2000);
 
+    m_gps = QGeoPositionInfoSource::createDefaultSource(this);
+    if (m_gps) {
+        connect(m_gps, &QGeoPositionInfoSource::positionUpdated,
+                this, [this](const QGeoPositionInfo &info) {
+                    if (info.isValid()) {
+                        m_liveLat = info.coordinate().latitude();
+                        m_liveLng = info.coordinate().longitude();
+                        m_hasLiveFix = true;
+                        qDebug() << "[GPS] Fix:" << m_liveLat << m_liveLng
+                                 << "mode:" << (m_highAccuracyGps ? "HIGH(2s)" : "ECO(30s)");
+                    }
+                });
+    }
+
     connect(m_discovery, &QBluetoothDeviceDiscoveryAgent::deviceDiscovered,
             this, &BleClient::onDeviceDiscovered);
     connect(m_discovery, &QBluetoothDeviceDiscoveryAgent::finished,
@@ -31,6 +45,60 @@ void BleClient::setStatus(const QString &text, bool scanning, bool connected) {
     m_connected = connected;
     emit stateChanged();
 }
+
+void BleClient::setGpsAccuracyMode(bool highAccuracy) {
+    if (!m_gps || m_highAccuracyGps == highAccuracy) return;
+
+    m_highAccuracyGps = highAccuracy;
+    if (highAccuracy) {
+        // Tier 2: Weak BLE signal (< -78 dBm) -> 2s Hardware Satellite GPS
+        m_gps->setPreferredPositioningMethods(QGeoPositionInfoSource::AllPositioningMethods);
+        m_gps->setUpdateInterval(2000);
+        qDebug() << "[GPS] Switched to HIGH-ACCURACY (2s satellite)";
+    } else {
+        // Tier 1: Strong BLE signal (>= -78 dBm) -> 30s Eco Network/Wi-Fi Location
+        m_gps->setPreferredPositioningMethods(QGeoPositionInfoSource::NonSatellitePositioningMethods);
+        m_gps->setUpdateInterval(30000);
+        qDebug() << "[GPS] Switched to ECO MODE (30s network)";
+    }
+    emit gpsModeChanged();
+}
+
+void BleClient::loadSavedLocation() {
+    QSettings prefs;
+    prefs.beginGroup("finder");
+    m_lastLat           = prefs.value("lat", 22.5726).toDouble();
+    m_lastLng           = prefs.value("lng", 88.3639).toDouble();
+    m_uncertaintyMeters = prefs.value("radius", 14).toInt();
+    m_lastSeenTime      = prefs.value("time", "Not recorded yet").toString();
+    prefs.endGroup();
+}
+
+void BleClient::saveCurrentLocationPin(int rssiForRadius) {
+    double exponent = (-62.0 - rssiForRadius) / 25.0;
+    m_uncertaintyMeters = qBound(3, static_cast<int>(qPow(10.0, exponent)), 60);
+    m_lastSeenTime = QDateTime::currentDateTime().toString("dd MMM, hh:mm AP");
+
+    QSettings prefs;
+    prefs.beginGroup("finder");
+    prefs.setValue("lat", m_lastLat);
+    prefs.setValue("lng", m_lastLng);
+    prefs.setValue("radius", m_uncertaintyMeters);
+    prefs.setValue("time", m_lastSeenTime);
+    prefs.endGroup();
+
+    emit lastLocationChanged();
+}
+
+void BleClient::dropManualPin() {
+    if (m_gps) m_gps->requestUpdate(5000);
+    if (m_hasLiveFix) {
+        m_lastLat = m_liveLat;
+        m_lastLng = m_liveLng;
+    }
+    saveCurrentLocationPin(m_smoothedRssi);
+}
+
 
 void BleClient::startScan() {
     if (m_connected) {
@@ -94,9 +162,25 @@ void BleClient::connectToDevice(const QBluetoothDeviceInfo &info) {
             });
     connect(m_controller, &QLowEnergyController::rssiRead,
             this, [this](qint16 rssi) {
-                m_rssiDbm = static_cast<int>(rssi);
+                m_rssiSamples[m_sampleIdx] = static_cast<int>(rssi);
+                m_sampleIdx = (m_sampleIdx + 1) % 3;
+                m_smoothedRssi = (m_rssiSamples[0] + m_rssiSamples[1] + m_rssiSamples[2]) / 3;
+
+                // Two-tier adaptive GPS switching (with 4 dBm hysteresis)
+                if (!m_highAccuracyGps && m_smoothedRssi < -78) {
+                    setGpsAccuracyMode(true);
+                } else if (m_highAccuracyGps && m_smoothedRssi > -74) {
+                    setGpsAccuracyMode(false);
+                }
+
+                if (m_hasLiveFix) {
+                    m_lastLat = m_liveLat;
+                    m_lastLng = m_liveLng;
+                    saveCurrentLocationPin(m_smoothedRssi);
+                }
                 emit rssiChanged();
             });
+
 
     m_controller->connectToDevice();
 }
@@ -122,6 +206,13 @@ void BleClient::onServiceStateChanged(QLowEnergyService::ServiceState newState) 
         qDebug() << "[BLE] Keychain GATT service ready!";
         setStatus("Connected", false, true);
         m_rssiTimer->start();
+
+        if (m_gps) {
+            m_highAccuracyGps = true; // Force transition into Eco mode
+            setGpsAccuracyMode(false);
+            m_gps->startUpdates();
+            m_gps->requestUpdate(5000);
+        }
 
         auto eventChar = m_service->characteristic(CHAR_EVENT_UUID);
         if (eventChar.isValid()) {
@@ -196,6 +287,12 @@ void BleClient::parseIncomingEvent(const QString &msg) {
 
 void BleClient::disconnectDevice() {
     m_rssiTimer->stop();
+    if (m_gps) m_gps->stopUpdates();
+    if (m_hasLiveFix) {
+        m_lastLat = m_liveLat;
+        m_lastLng = m_liveLng;
+        saveCurrentLocationPin(m_smoothedRssi);
+    }
     if (m_service) {
         m_service->deleteLater();
         m_service = nullptr;
@@ -212,6 +309,12 @@ void BleClient::onDisconnected() {
     qDebug() << "[BLE] Disconnected.";
     m_rssiTimer->stop();
     m_rxBuffer.clear();
+    if (m_gps) m_gps->stopUpdates();
+    if (m_hasLiveFix) {
+        m_lastLat = m_liveLat;
+        m_lastLng = m_liveLng;
+        saveCurrentLocationPin(m_smoothedRssi);
+    }
     if (m_service) {
         m_service->deleteLater();
         m_service = nullptr;

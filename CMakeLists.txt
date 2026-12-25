@@ -4,9 +4,10 @@ project(espKeyChain VERSION 0.1 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
-find_package(Qt6 REQUIRED COMPONENTS Quick QuickControls2 Bluetooth)
+find_package(Qt6 REQUIRED COMPONENTS Quick QuickControls2 Bluetooth Positioning Location)
 
 qt_standard_project_setup(REQUIRES 6.10)
+
 
 qt_add_executable(appespKeyChain
     main.cpp
@@ -42,6 +43,7 @@ set_target_properties(appespKeyChain PROPERTIES
     WIN32_EXECUTABLE TRUE
     QT_ANDROID_MIN_SDK_VERSION 26
     QT_ANDROID_TARGET_SDK_VERSION 34
+    QT_ANDROID_PACKAGE_SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/android"
 )
 
 target_include_directories(appespKeyChain
@@ -55,7 +57,18 @@ target_link_libraries(appespKeyChain
     PRIVATE Qt6::Quick
     Qt6::QuickControls2
     Qt6::Bluetooth
+    Qt6::Positioning
+    Qt6::Location
 )
+
+if(ANDROID)
+    set(OPENSSL_DIR "/home/tulu/Android/Sdk/android_openssl/ssl_3/${ANDROID_ABI}")
+    set_property(TARGET appespKeyChain APPEND PROPERTY
+        QT_ANDROID_EXTRA_LIBS
+        "${OPENSSL_DIR}/libcrypto_3.so"
+        "${OPENSSL_DIR}/libssl_3.so"
+    )
+endif()
 
 install(TARGETS appespKeyChain
     BUNDLE DESTINATION .
