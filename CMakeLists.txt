@@ -4,7 +4,7 @@ project(espKeyChain VERSION 0.1 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
-find_package(Qt6 REQUIRED COMPONENTS Quick QuickControls2)
+find_package(Qt6 REQUIRED COMPONENTS Quick QuickControls2 Bluetooth)
 
 qt_standard_project_setup(REQUIRES 6.10)
 
@@ -28,6 +28,7 @@ qt_add_qml_module(appespKeyChain
         qml/pages/FinderPage.qml
         qml/pages/SyncOtaPage.qml
         qml/theme/AppSettings.qml
+    SOURCES src/connectivity/bleclient.h src/connectivity/bleclient.cpp
 )
 
 # Qt for iOS sets MACOSX_BUNDLE_GUI_IDENTIFIER automatically since Qt 6.1.
@@ -39,11 +40,21 @@ set_target_properties(appespKeyChain PROPERTIES
     MACOSX_BUNDLE_SHORT_VERSION_STRING ${PROJECT_VERSION_MAJOR}.${PROJECT_VERSION_MINOR}
     MACOSX_BUNDLE TRUE
     WIN32_EXECUTABLE TRUE
+    QT_ANDROID_MIN_SDK_VERSION 26
+    QT_ANDROID_TARGET_SDK_VERSION 34
 )
+
+target_include_directories(appespKeyChain
+    PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/src
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/connectivity
+)
+
 
 target_link_libraries(appespKeyChain
     PRIVATE Qt6::Quick
     Qt6::QuickControls2
+    Qt6::Bluetooth
 )
 
 install(TARGETS appespKeyChain

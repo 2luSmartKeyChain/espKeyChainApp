@@ -1,6 +1,7 @@
 #include <QGuiApplication>
 #include <QQmlApplicationEngine>
 #include <QQuickStyle>
+#include <QPermission>
 
 int main(int argc, char *argv[])
 {
@@ -10,6 +11,15 @@ int main(int argc, char *argv[])
 
     QGuiApplication app(argc, argv);
     QQuickStyle::setStyle("Basic");
+
+    // Request Android 12+ Bluetooth Scan & Connect runtime permission
+    QBluetoothPermission btPermission;
+    btPermission.setCommunicationModes(QBluetoothPermission::Access);
+    if (app.checkPermission(btPermission) != Qt::PermissionStatus::Granted) {
+        app.requestPermission(btPermission, [](const QPermission &perm) {
+            qDebug() << "[BLE] Permission status:" << perm.status();
+        });
+    }
 
     QQmlApplicationEngine engine;
     QObject::connect(

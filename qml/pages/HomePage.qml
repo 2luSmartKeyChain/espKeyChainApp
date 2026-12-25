@@ -12,16 +12,16 @@ Flickable {
     boundsBehavior: Flickable.StopAtBounds
 
     // State Properties (Later bound to C++ BleClient)
-    property bool isConnected: true
-    property int batteryPercent: 88
-    property int rssiDbm: -62
-    property int freeStorageKb: 72
-    property string activeAnimName: "Robo_Eyes"
+    property bool isConnected: BleClient.isConnected
+    property int batteryPercent: BleClient.batteryPercent
+    property int rssiDbm: BleClient.rssiDbm
+    property int freeStorageKb: BleClient.freeStorageKb
+    property string activeAnimName: "ID #" + BleClient.defaultGifId
 
-    property int brightnessLevel: 2
-    property int volumeLevel: 2
-    property int timeoutSec: 15
-    property bool autoCycle: false
+    property int brightnessLevel: BleClient.brightnessLevel
+    property int volumeLevel: BleClient.volumeLevel
+    property int timeoutSec: BleClient.timeoutSec
+    property bool autoCycle: BleClient.autoCycle
     property bool isBuzzing: false
 
     ColumnLayout {
@@ -66,7 +66,7 @@ Flickable {
                                 color: root.isConnected ? Theme.success : Theme.textMuted
                             }
                             Label {
-                                text: root.isConnected ? "Connected" : "Disconnected"
+                                text: BleClient.statusText
                                 font.pixelSize: 11; font.bold: true
                                 color: root.isConnected ? Theme.success : Theme.textMuted
                             }
@@ -114,14 +114,10 @@ Flickable {
                     spacing: 8
 
                     Repeater {
-                        model: [
-                            { title: "BATTERY", val: root.isConnected ? (root.batteryPercent + "%") : "--" },
-                            { title: "SIGNAL",  val: root.isConnected ? (root.rssiDbm + " dBm") : "--" },
-                            { title: "FREE FS", val: root.isConnected ? (root.freeStorageKb + " KB") : "--" }
-                        ]
+                        model: 3
 
                         Rectangle {
-                            required property var modelData
+                            required property int index
                             Layout.fillWidth: true
                             height: 44; radius: 8
                             color: Theme.bg
@@ -132,12 +128,17 @@ Flickable {
                                 spacing: 1
                                 Label {
                                     Layout.alignment: Qt.AlignHCenter
-                                    text: modelData.title
+                                    text: index === 0 ? "BATTERY" : (index === 1 ? "SIGNAL" : "FREE FS")
                                     font.pixelSize: 9; color: Theme.textMuted
                                 }
                                 Label {
                                     Layout.alignment: Qt.AlignHCenter
-                                    text: modelData.val
+                                    text: {
+                                        if (!BleClient.isConnected) return "--"
+                                        if (index === 0) return root.batteryPercent + "%"
+                                        if (index === 1) return BleClient.signalPercent + "%"
+                                        return root.freeStorageKb + " KB"
+                                    }
                                     font.pixelSize: 13; font.bold: true; font.family: "Monospace"
                                     color: Theme.textPrimary
                                 }
@@ -145,6 +146,7 @@ Flickable {
                         }
                     }
                 }
+
 
                 // Quick Action Buttons (Connect/Disconnect & Buzz Keychain)
                 RowLayout {
@@ -170,7 +172,8 @@ Flickable {
 
                         MouseArea {
                             anchors.fill: parent
-                            onClicked: root.isConnected = !root.isConnected
+                            enabled: !BleClient.isScanning
+                            onClicked: BleClient.isConnected ? BleClient.disconnectDevice() : BleClient.startScan()
                         }
                     }
 
@@ -195,14 +198,16 @@ Flickable {
                         MouseArea {
                             anchors.fill: parent
                             enabled: root.isConnected
-                            onClicked: root.isBuzzing = !root.isBuzzing
+                            onClicked: {
+                                console.log("[QML] Connect tapped | status:", BleClient.statusText)
+                                root.isBuzzing = !root.isBuzzing
+                                BleClient.post(root.isBuzzing ? "/alarm/esp:1" : "/alarm/esp:0")
+                            }
                         }
                     }
                 }
             }
         }
-
-        // [PART 3 WILL GO HERE: Hardware Controls Card]
 
         // CARD 2: HARDWARE CONTROLS
         Label {
@@ -276,7 +281,8 @@ Flickable {
 
                                     MouseArea {
                                         anchors.fill: parent
-                                        onClicked: root.brightnessLevel = bPill.index
+                                        enabled: BleClient.isConnected
+                                        onClicked: BleClient.put("/settings/bright:" + bPill.index)
                                     }
                                 }
                             }
@@ -333,7 +339,8 @@ Flickable {
 
                                     MouseArea {
                                         anchors.fill: parent
-                                        onClicked: root.volumeLevel = vPill.index
+                                        enabled: BleClient.isConnected
+                                        onClicked: BleClient.put("/settings/vol:" + vPill.index)
                                     }
                                 }
                             }
@@ -380,7 +387,8 @@ Flickable {
 
                                 MouseArea {
                                     anchors.fill: parent
-                                    onClicked: root.timeoutSec = tChip.modelData
+                                    enabled: BleClient.isConnected
+                                    onClicked: BleClient.put("/settings/time:" + tChip.modelData)
                                 }
                             }
                         }
@@ -416,7 +424,8 @@ Flickable {
 
                     Switch {
                         checked: root.autoCycle
-                        onToggled: root.autoCycle = checked
+                        enabled: BleClient.isConnected
+                        onToggled: BleClient.put("/settings/cycle:" + (checked ? "1" : "0"))
                     }
                 }
             }
