@@ -365,25 +365,25 @@ Flickable {
                         anchors.margins: 10
                         spacing: 12
 
-                        // Simulated 7x7 QR Matrix
+                        // Real Live Scannable ZXing QR Code
                         Rectangle {
                             width: 88; height: 88; radius: 4
-                            color: Theme.oledPixel
+                            color: "#FFFFFF"
 
-                            Grid {
-                                anchors.centerIn: parent
-                                columns: 7; spacing: 3
-                                Repeater {
-                                    model: 49
-                                    Rectangle {
-                                        required property int index
-                                        width: 8; height: 8
-                                        color: (index % 3 === 0 || index < 7 || index % 7 === 0)
-                                               ? Theme.oledBg : Theme.oledPixel
-                                    }
-                                }
+                            Image {
+                                anchors.fill: parent
+                                anchors.margins: 4
+                                smooth: false
+                                fillMode: Image.PreserveAspectFit
+                                source: KgifEncoder.renderUpiQrPreviewUri(
+                                    upiIdField.text,
+                                    payeeNameField.text,
+                                    root.upiAmount,
+                                    root.upiNote
+                                )
                             }
                         }
+
 
                         // Right-Side OLED Text Readout
                         ColumnLayout {
@@ -474,7 +474,7 @@ Flickable {
                         }
                     }
 
-                    // Action Buttons: Beam Temp vs Save Default Card
+                    // Action Buttons: Beam Temp
                     RowLayout {
                         Layout.fillWidth: true
                         spacing: 8
@@ -491,25 +491,22 @@ Flickable {
                             }
                             MouseArea {
                                 anchors.fill: parent
-                                onClicked: root.upiStatusMsg = "Beamed dynamic QR to keychain RAM!"
+                                onClicked: {
+                                    if (!BleClient.isConnected) {
+                                        root.upiStatusMsg = "Connect keychain first!"
+                                        return
+                                    }
+                                    var ramBytes = KgifEncoder.encodeUpiQr(
+                                        upiIdField.text, payeeNameField.text,
+                                        root.upiAmount, root.upiNote, 1, false
+                                    )
+                                    BleClient.post("/qr/temp:" + ramBytes.byteLength)
+                                    BleClient.sendBinaryChunks(ramBytes)
+                                    BleClient.post("/gifs/commit")
+                                    root.upiStatusMsg = "Beamed QR to RAM (auto-closes in 60s)!"
+                                }
                             }
-                        }
 
-                        Rectangle {
-                            Layout.fillWidth: true
-                            height: 40; radius: 8
-                            color: Theme.accentSubtle
-                            border.color: Theme.accent; border.width: 1
-                            Label {
-                                anchors.centerIn: parent
-                                text: "💾 Save as Card"
-                                font.pixelSize: 12; font.bold: true
-                                color: Theme.accent
-                            }
-                            MouseArea {
-                                anchors.fill: parent
-                                onClicked: root.upiStatusMsg = "Saved as default /gifs/upi_qr.kgif!"
-                            }
                         }
                     }
 
@@ -765,7 +762,20 @@ Flickable {
                                 AppSettings.iceBlood = iceBloodField.text
                                 AppSettings.icePhone = icePhoneField.text
                                 AppSettings.iceEmail = iceEmailField.text
-                                root.iceStatusMsg = "Saved & pushed /gifs/emergency.kgif!"
+
+                                if (!BleClient.isConnected) {
+                                    root.iceStatusMsg = "Saved locally — connect keychain to push!"
+                                    return
+                                }
+
+                                var iceBytes = KgifEncoder.encodeEmergencyCard(
+                                    iceNameField.text, iceBloodField.text,
+                                    icePhoneField.text, iceEmailField.text, 2
+                                )
+                                BleClient.post("/gifs/emergency:" + iceBytes.byteLength)
+                                BleClient.sendBinaryChunks(iceBytes)
+                                BleClient.post("/gifs/commit:emergency")
+                                root.iceStatusMsg = "Pushed hidden /gifs/emergency.kgif!"
                             }
                         }
                     }

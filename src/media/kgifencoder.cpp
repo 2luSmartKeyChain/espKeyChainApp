@@ -200,3 +200,34 @@ QByteArray KgifEncoder::encodeEmergencyCard(const QString &name,
 
     return buildKgifHeader(gifId, 1, 0) + packHorizontal1Bit(canvas);
 }
+
+QString KgifEncoder::renderUpiQrPreviewUri(const QString &upiId,
+                                           const QString &payeeName,
+                                           const QString &amount,
+                                           const QString &note) {
+    QUrlQuery query;
+    query.addQueryItem("pa", upiId.trimmed().isEmpty() ? "upi@bank" : upiId.trimmed());
+    if (!payeeName.trimmed().isEmpty()) query.addQueryItem("pn", payeeName.trimmed());
+    if (!amount.trimmed().isEmpty())    query.addQueryItem("am", amount.trimmed());
+    query.addQueryItem("cu", "INR");
+    if (!note.trimmed().isEmpty())      query.addQueryItem("tn", note.trimmed());
+
+    const QString upiUri = "upi://pay?" + query.toString(QUrl::FullyEncoded);
+
+    auto barcode = ZXing::CreateBarcodeFromText(
+        upiUri.toStdString(),
+        ZXing::BarcodeFormat::QRCode
+        );
+    ZXing::WriterOptions wOpts;
+    wOpts.scale(3);
+    wOpts.addQuietZones(true);
+    auto qrImg = ZXing::WriteBarcodeToImage(barcode, wOpts);
+
+    QImage rawQr(qrImg.data(), qrImg.width(), qrImg.height(), qrImg.rowStride(), QImage::Format_Grayscale8);
+    QByteArray pngBytes;
+    QBuffer buf(&pngBytes);
+    buf.open(QIODevice::WriteOnly);
+    rawQr.save(&buf, "PNG");
+
+    return "data:image/png;base64," + QString::fromLatin1(pngBytes.toBase64());
+}

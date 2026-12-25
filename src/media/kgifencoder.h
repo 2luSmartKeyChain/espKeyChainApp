@@ -5,6 +5,7 @@
 #include <QByteArray>
 #include <QImage>
 #include <QQmlEngine>
+#include <QBuffer>
 
 class KgifEncoder : public QObject {
     Q_OBJECT
@@ -31,6 +32,12 @@ public:
                                                const QString &phone,
                                                const QString &email,
                                                quint16 gifId = 2);
+
+    Q_INVOKABLE QString renderUpiQrPreviewUri(const QString &upiId,
+                                              const QString &payeeName,
+                                              const QString &amount,
+                                              const QString &note);
+
 
 private:
     static QByteArray packHorizontal1Bit(const QImage &monoImg);
