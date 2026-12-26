@@ -44,10 +44,11 @@ Flickable {
             if(!Array.isArray(items)) return
             for(let i=0;i<items.length;i++){
                 let item = items[i]
-                if(item && Number.isInteger(item.id) && item.id >0){
+                const itemId = item ? Number(item.id) : 0
+                if(item && isFinite(itemId) && itemId >0){
                     localGifModel.append({
-                                             gifId: item.id,
-                                             gifName: item.userName || ("Animation #" + item.id),
+                                             gifId: itemId,
+                                             gifName: item.userName || ("Animation #" + itemId),
                                              sizeBytes: item.sizeBytes || 0
                                          })
                 }
@@ -89,13 +90,26 @@ Flickable {
         }
     }
 
+    function writeLocalManifest(items){
+        const manifestText = JSON.stringify(items, null, 2)
+        if (StorageManager.fileExists("manifest.json") && !StorageManager.removeFile("manifest.json")){
+            return false
+        }
+        return StorageManager.writeTextFile("manifest.json", manifestText)
+    }
+
     function upsertLocalManifest(idNum, userName, origFileUrl, byteSize) {
-        if (!StorageManager.hasValidFolder) return
+        if (!StorageManager.hasValidFolder) return false
         var items = []
-        try {
-            var raw = StorageManager.readTextFile("manifest.json")
-            if (raw.length > 0) items = JSON.parse(raw)
-        } catch (e) {}
+        const raw = StorageManager.readTextFile("manifest.json")
+        if(raw.length > 0){
+            try{
+                const parsed = JSON.parse(raw)
+                if (Array.isArray(parsed)) items = parsed
+            }catch(e){
+                root.animStatusMsg = "Existing manifest was invalid; rebuilding it."
+            }
+        }
 
         var origPath = origFileUrl.toString()
         var entry = {
@@ -115,9 +129,12 @@ Flickable {
             }
         }
         if (!replaced) items.push(entry)
-        if(StorageManager.writeTextFile("manifest.json", JSON.stringify(items, null, 2))){
-            root.reloadLocalLibrary()
+        if(!root.writeLocalManifest(items)){
+            root.animStatusMsg = "KGIF saved, but manifest.json could not be written."
+            return false
         }
+        root.reloadLocalLibrary()
+        return true
     }
 
     function removeFromLocalStorage(idNum) {
@@ -125,15 +142,28 @@ Flickable {
         const fileName = idNum + ".kgif"
         if (StorageManager.fileExists(fileName) && !StorageManager.removeFile(idNum + ".kgif")) return
 
-        try {
-            const raw = StorageManager.readTextFile("manifest.json")
-            if (raw.length > 0) {
-                const items = JSON.parse(raw).filter(function(item) { return item.id !== idNum })
-                if(StorageManager.writeTextFile("manifest.json", JSON.stringify(items, null, 2))){
-                    root.reloadLocalLibrary()
-                }
+        const raw = StorageManager.readTextFile("manifest.json")
+        if(raw.length === 0){
+            root.reloadLocalLibrary()
+            return
+        }
+
+        try{
+            const parsed = JSON.parse(raw)
+            if(!Array.isArray(parsed)){
+                root.animStatusMsg = "Local KGIF manifest is invalid"
+                return
             }
-        } catch (e) {}
+            const items = parsed.filter(function(item) {return Number(item.id) != idNum})
+
+            if(!root.writeLocalManifest(items)){
+                root.animStatusMsg = "KGIF deleted, but manifest.json could not be updated"
+                return
+            }
+            root.reloadLocalLibrary()
+        }catch(e){
+            root.animStatusMsg = "Local KGIF manifest is invalid"
+        }
     }
 
     function pushLocalGif(gifId, gifName){
@@ -1151,6 +1181,10 @@ Flickable {
 
                         if(!StorageManager.hasValidFolder || !StorageManager.writeFile(newId + ".kgif", kgifBytes)){
                             root.animStatusMsg = "Could not save the KGIF to the selected storage folder."
+                            return
+                        }
+
+                        if(!root.upsertLocalManifest(newId, customName, root.pendingFileUrl, kgifBytes.byteLength)){
                             return
                         }
 
