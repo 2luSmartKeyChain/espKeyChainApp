@@ -28,9 +28,38 @@ Flickable {
     property url pendingFileUrl: ""
     property string pendingFileName: ""
 
+    ListModel{
+        id: localGifModel
+    }
+
+    function reloadLocalLibrary(){
+        localGifModel.clear()
+        if(!StorageManager.hasValidFolder) return
+
+        var raw = StorageManager.readTextFile("manifest.json")
+        if(!raw || raw.length === 0) return
+
+        try{
+            let items = JSON.parse(raw)
+            if(!Array.isArray(items)) return
+            for(let i=0;i<items.length;i++){
+                let item = items[i]
+                if(item && Number.isInteger(item.id) && item.id >0){
+                    localGifModel.append({
+                                             gifId: item.id,
+                                             gifName: item.userName || ("Animation #" + item.id),
+                                             sizeBytes: item.sizeBytes || 0
+                                         })
+                }
+            }
+        }catch(e){
+            root.animStatusMsg = "Local KGIF manifest is invalid"
+        }
+    }
+
     function getLabelForId(idStr) {
         try {
-            var map = JSON.parse(AppSettings.gifNamesJson)
+            let map = JSON.parse(AppSettings.gifNamesJson)
             if (map[idStr]) return map[idStr]
         } catch (e) {}
         return idStr === "1" ? "Default UPI QR" : ("Animation #" + idStr)
@@ -78,7 +107,7 @@ Flickable {
         }
 
         var replaced = false
-        for (var i = 0; i < items.length; i++) {
+        for (let i = 0; i < items.length; i++) {
             if (items[i].id === idNum) {
                 items[i] = entry
                 replaced = true
@@ -86,20 +115,52 @@ Flickable {
             }
         }
         if (!replaced) items.push(entry)
-        StorageManager.writeTextFile("manifest.json", JSON.stringify(items, null, 2))
+        if(StorageManager.writeTextFile("manifest.json", JSON.stringify(items, null, 2))){
+            root.reloadLocalLibrary()
+        }
     }
 
     function removeFromLocalStorage(idNum) {
         if (!StorageManager.hasValidFolder) return
-        StorageManager.removeFile(idNum + ".kgif")
+        const fileName = idNum + ".kgif"
+        if (StorageManager.fileExists(fileName) && !StorageManager.removeFile(idNum + ".kgif")) return
 
         try {
-            var raw = StorageManager.readTextFile("manifest.json")
+            const raw = StorageManager.readTextFile("manifest.json")
             if (raw.length > 0) {
-                var items = JSON.parse(raw).filter(function(item) { return item.id !== idNum })
-                StorageManager.writeTextFile("manifest.json", JSON.stringify(items, null, 2))
+                const items = JSON.parse(raw).filter(function(item) { return item.id !== idNum })
+                if(StorageManager.writeTextFile("manifest.json", JSON.stringify(items, null, 2))){
+                    root.reloadLocalLibrary()
+                }
             }
         } catch (e) {}
+    }
+
+    function pushLocalGif(gifId, gifName){
+        if(!BleClient.isConnected){
+            root.animStatusMsg = "Connect the keychain before pushing a local KGIF."
+            return
+        }
+
+        const kgifBytes = StorageManager.readFile(gifId + ".kgif")
+        if(!kgifBytes || kgifBytes.byteLength === 0){
+            root.animStatusMsg = "Local KGIF file is missing for ID #" + gifId + "."
+            return
+        }
+
+        BleClient.post("/gifs/" + gifId + ":" + kgifBytes.byteLength)
+        BleClient.sendBinaryChunks(kgifBytes)
+        BleClient.post("/gifs/commit")
+        root.animStatusMsg = "Pushed '" + gifName + "' (ID #" + gifId + ") to the keychain."
+    }
+
+    Component.onCompleted: reloadLocalLibrary()
+
+    Connections{
+        target: StorageManager
+        function onFolderChanged(){
+            root.reloadLocalLibrary()
+        }
     }
 
     FileDialog {
@@ -183,11 +244,10 @@ Flickable {
                 Layout.fillWidth: true
                 height: 46
                 radius: 10
-                opacity: BleClient.isConnected ? 1.0 : 0.5
                 color: Theme.accent
                 Label {
                     anchors.centerIn: parent
-                    text: "+ Upload GIF / Image to Keychain"
+                    text: "+ Add GIF / Image to Local Library"
                     font.pixelSize: 13
                     font.bold: true
                     color: Theme.accentText
@@ -250,7 +310,7 @@ Flickable {
             }
 
             Label {
-                text: "CAROUSEL ORDER (" + BleClient.gifIds.length + " ITEMS)"
+                text: "ESP32 STORED KGIFS (" + BleClient.gifIds.length + " ITEMS)"
                 font.pixelSize: 11; font.bold: true
                 color: Theme.textSecondary
                 Layout.leftMargin: 4
@@ -379,10 +439,134 @@ Flickable {
                                 enabled: BleClient.isConnected
                                 onClicked: {
                                     var remaining = BleClient.gifIds.filter(function(x) { return x !== gifRow.modelData })
-                                    root.removeFromLocalStorage(gifRow.numericId)
                                     root.saveLocalOrderAndDefault(remaining, BleClient.defaultGifId)
                                     BleClient.del("/gifs/" + gifRow.modelData)
+                                    root.animStatusMsg = "Removed ID #" + gifRow.numericId + " from the keychain. Local copy kept"
                                 }
+                            }
+                        }
+                    }
+                }
+            }
+
+            Label{
+                text: "LOCAL KGIF LIBRARY (" + localGifModel.count + " ITEMS)"
+                font.pixelSize: 11; font.bold: true
+                color: Theme.textSecondary
+                Layout.leftMargin: 4
+            }
+
+            Rectangle{
+                Layout.fillWidth: true
+                implicitHeight: localEmptyLabel.visible ? 58 : 0
+                visible: localGifModel.count === 0
+                radius: 10
+                color: Theme.surface
+                border.color: Theme.border
+                border.width: 1
+
+                Label{
+                    id: localEmptyLabel
+                    anchors.centerIn: parent
+                    text: StorageManager.hasValidFolder? "No local KGIFs yet. Add one above." : "Choose a storage folder to build your local library."
+                    font.pixelSize: 12
+                    color: Theme.textMuted
+                }
+            }
+
+            Repeater{
+                model: localGifModel
+
+                Rectangle{
+                    id: localGifCard
+                    required property int gifId
+                    required property string gifName
+                    required property int sizeBytes
+                    readonly property bool installedOnEsp: BleClient.gifIds.indexOf(String(gifId)) !== -1
+
+                    Layout.fillWidth: true
+                    implicitHeight: localCardRow.implicitHeight + 20
+                    radius: 10
+                    color: localGifCard.installedOnEsp ? Theme.connectedBg : Theme.surface
+                    border.color: localGifCard.installedOnEsp ? Theme.success : Theme.border
+                    border.width: 1
+
+                    RowLayout{
+                        id: localCardRow
+                        anchors.fill: parent
+                        anchors.margins: 10
+                        spacing: 8
+
+                        Rectangle{
+                            Layout.preferredHeight: 30
+                            Layout.preferredWidth: 40
+                            radius: 5
+                            color: Theme.oledBg
+                            border.color: localGifCard.installedOnEsp ? Theme.success : Theme.border
+                            Label{
+                                anchors.centerIn: parent
+                                text: "ID " + localGifCard.gifId
+                                font.pixelSize: 9
+                                font.bold: true
+                                font.family: "Monospace"
+                                color: Theme.oledPixel
+                            }
+                        }
+
+                        ColumnLayout{
+                            Layout.fillWidth: true
+                            spacing: 2
+                            Label{
+                                Layout.fillWidth: true
+                                text: localGifCard.gifName
+                                font.pixelSize: 13
+                                font.bold: true
+                                color: Theme.textPrimary
+                                elide: Text.ElideRight
+                            }
+
+                            Label{
+                                text: localGifCard.installedOnEsp ? "Stored on ESP32" : Math.ceil(localGifCard.sizeBytes/1024) + " KB(Local Only)"
+                                font.pixelSize: 11
+                                color: localGifCard.installedOnEsp ? Theme.success : Theme.textMuted
+                            }
+                        }
+
+                        Rectangle{
+                            visible: !localGifCard.installedOnEsp
+                            Layout.preferredWidth: 58
+                            Layout.preferredHeight: 32
+                            radius: 8
+                            color: Theme.accent
+                            Label{
+                                anchors.centerIn: parent
+                                text: "Push"
+                                font.pixelSize: 11
+                                font.bold: true
+                                color: Theme.accentText
+                            }
+                            MouseArea{
+                                anchors.fill: parent
+                                enabled: BleClient.isConnected
+                                onClicked: root.pushLocalGif(localGifCard.gifId, localGifCard.gifName)
+                            }
+                        }
+
+                        Rectangle{
+                            Layout.preferredWidth: 32
+                            Layout.preferredHeight: 32
+                            radius: 8
+                            color: Theme.bg
+                            Label{
+                                anchors.centerIn: parent
+                                text: "🗑"
+                                font.pixelSize: 13
+                                color: Theme.danger
+                            }
+
+                            MouseArea{
+                                anchors.fill: parent
+                                onClicked: root.removeFromLocalStorage(localGifCard.gifId)
                             }
                         }
                     }
@@ -932,17 +1116,16 @@ Flickable {
                 }
             }
 
-            // Send via Bluetooth Button
+            // Save to the local library? pushing is a seperate action on the local card.
             Rectangle {
                 Layout.fillWidth: true
                 height: 42
                 radius: 8
-                opacity: BleClient.isConnected ? 1.0 : 0.5
                 color: Theme.accent
 
                 Label {
                     anchors.centerIn: parent
-                    text: BleClient.isConnected ? "📡 Send via Bluetooth" : "Connect Keychain First"
+                    text: "Save to Local KGIF Library"
                     font.pixelSize: 13
                     font.bold: true
                     color: Theme.accentText
@@ -950,12 +1133,15 @@ Flickable {
 
                 MouseArea {
                     anchors.fill: parent
-                    enabled: BleClient.isConnected
                     onClicked: {
                         var customName = gifNameInput.text.trim()
                         if (customName.length === 0) customName = "Custom GIF"
 
                         var newId = root.nextAvailableId()
+                        for(let i=0;i<localGifModel.count;++i){
+                            newId = Math.max(newId, localGifModel.get(i).gifId + 1)
+                        }
+
                         var kgifBytes = KgifEncoder.encodeMediaFile(root.pendingFileUrl, newId, 24)
                         if (kgifBytes.byteLength === 0) {
                             root.animStatusMsg = "Failed to encode selected file."
@@ -963,20 +1149,12 @@ Flickable {
                             return
                         }
 
-                        // 1. Save to local folder (Downloads/2luKeychain)
-                        StorageManager.writeFile(newId + ".kgif", kgifBytes)
-                        root.upsertLocalManifest(newId, customName, root.pendingFileUrl, kgifBytes.byteLength)
-                        var updatedOrder = BleClient.gifIds.slice()
-                        if (updatedOrder.indexOf(newId.toString()) === -1) updatedOrder.push(newId.toString())
-                        var nextDef = (BleClient.defaultGifId > 0) ? BleClient.defaultGifId : newId
-                        root.saveLocalOrderAndDefault(updatedOrder, nextDef)
+                        if(!StorageManager.hasValidFolder || !StorageManager.writeFile(newId + ".kgif", kgifBytes)){
+                            root.animStatusMsg = "Could not save the KGIF to the selected storage folder."
+                            return
+                        }
 
-                        root.setLabelForId(newId.toString(), customName)
-                        BleClient.post("/gifs/" + newId + ":" + kgifBytes.byteLength)
-                        BleClient.sendBinaryChunks(kgifBytes)
-                        BleClient.post("/gifs/commit")
-
-                        root.animStatusMsg = "Sent '" + customName + "' (ID #" + newId + ")"
+                        root.animStatusMsg = "Saved '" + customName + "' (ID #" + newId + ")"
                         uploadPreviewPopup.close()
                     }
                 }
