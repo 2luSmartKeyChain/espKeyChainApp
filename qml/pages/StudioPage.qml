@@ -90,6 +90,14 @@ Flickable {
         }
     }
 
+    function writeLocalManifest(items){
+        const manifestText = JSON.stringify(items, null, 2)
+        if (StorageManager.fileExists("manifest.json") && !StorageManager.removeFile("manifest.json")){
+            return false
+        }
+        return StorageManager.writeTextFile("manifest.json", manifestText)
+    }
+
     function upsertLocalManifest(idNum, userName, origFileUrl, byteSize) {
         if (!StorageManager.hasValidFolder) return false
         var items = []
@@ -121,8 +129,7 @@ Flickable {
             }
         }
         if (!replaced) items.push(entry)
-        const manifestText = JSON.stringify(items, null, 2)
-        if(!StorageManager.writeTextFile("manifest.json", manifestText)){
+        if(!root.writeLocalManifest(items)){
             root.animStatusMsg = "KGIF saved, but manifest.json could not be written."
             return false
         }
@@ -149,7 +156,7 @@ Flickable {
             }
             const items = parsed.filter(function(item) {return Number(item.id) != idNum})
 
-            if(!StorageManager.writeTextFile("manifest.json", JSON.stringify(items, null, 2))){
+            if(!root.writeLocalManifest(items)){
                 root.animStatusMsg = "KGIF deleted, but manifest.json could not be updated"
                 return
             }
