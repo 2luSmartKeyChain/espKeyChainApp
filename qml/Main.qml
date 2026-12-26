@@ -3,6 +3,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import QtQuick.Dialogs
 
 ApplicationWindow {
     id: root
@@ -176,6 +177,61 @@ ApplicationWindow {
                         font.bold: tabBtn.isSelected
                         color: tabBtn.isSelected ? Theme.accent : Theme.textMuted
                     }
+                }
+            }
+        }
+    }
+
+    FolderDialog {
+        id: backupFolderDialog
+        title: "Select or Create 2luKeychain Folder in Downloads"
+        onAccepted: StorageManager.setBackupFolder(selectedFolder)
+    }
+
+    Popup {
+        anchors.centerIn: Overlay.overlay
+        width: Math.min(330, root.width - 32)
+        visible: !StorageManager.hasValidFolder
+        modal: true
+        closePolicy: Popup.NoAutoClose
+        padding: 18
+
+        background: Rectangle {
+            radius: 14
+            color: Theme.surface
+            border.color: Theme.border
+            border.width: 1
+        }
+
+        ColumnLayout {
+            width: parent.width
+            spacing: 12
+
+            Label {
+                text: "Select Storage Folder"
+                font.pixelSize: 15; font.bold: true
+                color: Theme.textPrimary
+            }
+            Label {
+                text: "Choose a folder inside Downloads to store your .kgif files, order.txt, default.txt, and manifest.json."
+                font.pixelSize: 12
+                color: Theme.textSecondary
+                wrapMode: Text.Wrap
+                Layout.fillWidth: true
+            }
+            Rectangle {
+                Layout.fillWidth: true
+                height: 42; radius: 8
+                color: Theme.accent
+                Label {
+                    anchors.centerIn: parent
+                    text: "📂 Choose Folder"
+                    font.pixelSize: 13; font.bold: true
+                    color: Theme.accentText
+                }
+                MouseArea {
+                    anchors.fill: parent
+                    onClicked: backupFolderDialog.open()
                 }
             }
         }

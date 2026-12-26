@@ -28,14 +28,6 @@ Flickable {
     property url pendingFileUrl: ""
     property string pendingFileName: ""
 
-
-    // ListModel {
-    //     id: gifModel
-    //     ListElement { animName: "Robo_Eyes"; frames: 8; sizeKb: 2; isStatic: false }
-    //     ListElement { animName: "upi_qr";    frames: 1; sizeKb: 1; isStatic: true }
-    //     ListElement { animName: "emergency"; frames: 1; sizeKb: 1; isStatic: true }
-    // }
-
     function getLabelForId(idStr) {
         try {
             var map = JSON.parse(AppSettings.gifNamesJson)
@@ -58,6 +50,56 @@ Flickable {
             if (!isNaN(val) && val > maxId) maxId = val
         }
         return maxId + 1
+    }
+
+    function saveLocalOrderAndDefault(idsArray, defId) {
+        if (!StorageManager.hasValidFolder) return
+        StorageManager.writeTextFile("order.txt", idsArray.join("\n") + (idsArray.length > 0 ? "\n" : ""))
+        if (defId !== undefined && defId !== null) {
+            StorageManager.writeTextFile("default.txt", defId.toString())
+        }
+    }
+
+    function upsertLocalManifest(idNum, userName, origFileUrl, byteSize) {
+        if (!StorageManager.hasValidFolder) return
+        var items = []
+        try {
+            var raw = StorageManager.readTextFile("manifest.json")
+            if (raw.length > 0) items = JSON.parse(raw)
+        } catch (e) {}
+
+        var origPath = origFileUrl.toString()
+        var entry = {
+            "id": idNum,
+            "userName": userName,
+            "storedName": idNum + ".kgif",
+            "originalPath": origPath,
+            "sizeBytes": byteSize
+        }
+
+        var replaced = false
+        for (var i = 0; i < items.length; i++) {
+            if (items[i].id === idNum) {
+                items[i] = entry
+                replaced = true
+                break
+            }
+        }
+        if (!replaced) items.push(entry)
+        StorageManager.writeTextFile("manifest.json", JSON.stringify(items, null, 2))
+    }
+
+    function removeFromLocalStorage(idNum) {
+        if (!StorageManager.hasValidFolder) return
+        StorageManager.removeFile(idNum + ".kgif")
+
+        try {
+            var raw = StorageManager.readTextFile("manifest.json")
+            if (raw.length > 0) {
+                var items = JSON.parse(raw).filter(function(item) { return item.id !== idNum })
+                StorageManager.writeTextFile("manifest.json", JSON.stringify(items, null, 2))
+            }
+        } catch (e) {}
     }
 
     FileDialog {
@@ -281,6 +323,7 @@ Flickable {
                                     var tmp = arr[gifRow.index - 1]
                                     arr[gifRow.index - 1] = arr[gifRow.index]
                                     arr[gifRow.index] = tmp
+                                    root.saveLocalOrderAndDefault(arr, BleClient.defaultGifId)
                                     BleClient.put("/gifs/order:" + arr.join(","))
                                 }
                             }
@@ -300,6 +343,7 @@ Flickable {
                                     var tmp = arr[gifRow.index + 1]
                                     arr[gifRow.index + 1] = arr[gifRow.index]
                                     arr[gifRow.index] = tmp
+                                    root.saveLocalOrderAndDefault(arr, BleClient.defaultGifId)
                                     BleClient.put("/gifs/order:" + arr.join(","))
                                 }
                             }
@@ -318,7 +362,10 @@ Flickable {
                             MouseArea {
                                 anchors.fill: parent
                                 enabled: BleClient.isConnected
-                                onClicked: BleClient.put("/settings/default:" + gifRow.modelData)
+                                onClicked: {
+                                    StorageManager.writeTextFile("default.txt", gifRow.modelData)
+                                    BleClient.put("/settings/default:" + gifRow.modelData)
+                                }
                             }
                         }
 
@@ -330,7 +377,12 @@ Flickable {
                             MouseArea {
                                 anchors.fill: parent
                                 enabled: BleClient.isConnected
-                                onClicked: BleClient.del("/gifs/" + gifRow.modelData)
+                                onClicked: {
+                                    var remaining = BleClient.gifIds.filter(function(x) { return x !== gifRow.modelData })
+                                    root.removeFromLocalStorage(gifRow.numericId)
+                                    root.saveLocalOrderAndDefault(remaining, BleClient.defaultGifId)
+                                    BleClient.del("/gifs/" + gifRow.modelData)
+                                }
                             }
                         }
                     }
@@ -772,6 +824,7 @@ Flickable {
                                     iceNameField.text, iceBloodField.text,
                                     icePhoneField.text, iceEmailField.text, 2
                                 )
+                                StorageManager.writeFile("emergency.kgif", iceBytes)
                                 BleClient.post("/gifs/emergency:" + iceBytes.byteLength)
                                 BleClient.sendBinaryChunks(iceBytes)
                                 BleClient.post("/gifs/commit:emergency")
@@ -909,6 +962,14 @@ Flickable {
                             uploadPreviewPopup.close()
                             return
                         }
+
+                        // 1. Save to local folder (Downloads/2luKeychain)
+                        StorageManager.writeFile(newId + ".kgif", kgifBytes)
+                        root.upsertLocalManifest(newId, customName, root.pendingFileUrl, kgifBytes.byteLength)
+                        var updatedOrder = BleClient.gifIds.slice()
+                        if (updatedOrder.indexOf(newId.toString()) === -1) updatedOrder.push(newId.toString())
+                        var nextDef = (BleClient.defaultGifId > 0) ? BleClient.defaultGifId : newId
+                        root.saveLocalOrderAndDefault(updatedOrder, nextDef)
 
                         root.setLabelForId(newId.toString(), customName)
                         BleClient.post("/gifs/" + newId + ":" + kgifBytes.byteLength)

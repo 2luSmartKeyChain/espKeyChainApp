@@ -44,6 +44,8 @@ qt_add_qml_module(appespKeyChain
     SOURCES src/connectivity/bleclient.h src/connectivity/bleclient.cpp
     src/media/qrscanner.h src/media/qrscanner.cpp
     src/media/kgifencoder.h src/media/kgifencoder.cpp
+    src/storage/storagemanager.h
+    src/storage/storagemanager.cpp
 )
 
 # Qt for iOS sets MACOSX_BUNDLE_GUI_IDENTIFIER automatically since Qt 6.1.
@@ -65,6 +67,7 @@ target_include_directories(appespKeyChain
         ${CMAKE_CURRENT_SOURCE_DIR}/src
         ${CMAKE_CURRENT_SOURCE_DIR}/src/connectivity
         ${CMAKE_CURRENT_SOURCE_DIR}/src/media
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/storage
         # ${CMAKE_BINARY_DIR}/_deps/zxing-src/core/src
 )
 
