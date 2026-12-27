@@ -74,18 +74,21 @@ void BleClient::loadSavedLocation() {
     prefs.endGroup();
 }
 
-void BleClient::saveCurrentLocationPin(int rssiForRadius) {
+void BleClient::saveCurrentLocationPin(int rssiForRadius, bool persist) {
     double exponent = (-62.0 - rssiForRadius) / 25.0;
     m_uncertaintyMeters = qBound(3, static_cast<int>(qPow(10.0, exponent)), 60);
     m_lastSeenTime = QDateTime::currentDateTime().toString("dd MMM, hh:mm AP");
 
-    QSettings prefs;
-    prefs.beginGroup("finder");
-    prefs.setValue("lat", m_lastLat);
-    prefs.setValue("lng", m_lastLng);
-    prefs.setValue("radius", m_uncertaintyMeters);
-    prefs.setValue("time", m_lastSeenTime);
-    prefs.endGroup();
+    if(persist){
+        QSettings prefs;
+        prefs.beginGroup("finder");
+        prefs.setValue("lat", m_lastLat);
+        prefs.setValue("lng", m_lastLng);
+        prefs.setValue("radius", m_uncertaintyMeters);
+        prefs.setValue("time", m_lastSeenTime);
+        prefs.endGroup();
+        m_lastPersistMs = QDateTime::currentMSecsSinceEpoch();
+    }
 
     emit lastLocationChanged();
 }
@@ -157,8 +160,9 @@ void BleClient::connectToDevice(const QBluetoothDeviceInfo &info) {
             });
     connect(m_controller, &QLowEnergyController::errorOccurred,
             this, [this](QLowEnergyController::Error err) {
-                qWarning() << "[BLE] Controller error:" << err << m_controller->errorString();
-                setStatus("BLE Error", false, false);
+        qWarning() << "[BLE] Controller error:" << err << (m_controller ? m_controller->errorString(): QString());
+        disconnectDevice();
+        setStatus("Connection Error - tap Connect to retry", false, false);
             });
     connect(m_controller, &QLowEnergyController::rssiRead,
             this, [this](qint16 rssi) {
@@ -176,9 +180,10 @@ void BleClient::connectToDevice(const QBluetoothDeviceInfo &info) {
                 if (m_hasLiveFix) {
                     m_lastLat = m_liveLat;
                     m_lastLng = m_liveLng;
-                    saveCurrentLocationPin(m_smoothedRssi);
+                    // Persist at most once a minute; disconnect always persists
+                    const bool persist = QDateTime::currentMSecsSinceEpoch() - m_lastPersistMs > 60000;
+                    saveCurrentLocationPin(m_smoothedRssi, persist);
                 }
-                emit rssiChanged();
             });
 
 
@@ -281,6 +286,8 @@ void BleClient::parseIncomingEvent(const QString &msg) {
         }
     } else if (msg == "EVENT /ring_phone") {
         emit ringPhoneRequested();
+    } else if (msg.startsWith("ERR") || msg.startsWith("4") || msg.startsWith("S")){
+        emit commandFailed(msg);
     }
     emit eventReceived(msg);
 }
@@ -318,6 +325,10 @@ void BleClient::onDisconnected() {
     if (m_service) {
         m_service->deleteLater();
         m_service = nullptr;
+    }
+    if (m_controller){
+        m_controller->deleteLater();
+        m_controller = nullptr;
     }
     setStatus("Disconnected", false, false);
 }

@@ -65,114 +65,6 @@ Flickable {
                 anchors.margins: 12
                 spacing: 10
 
-                // Stylized Vector Map & Radius Canvas
-                // Rectangle {
-                //     Layout.fillWidth: true
-                //     height: 190
-                //     radius: 10
-                //     color: Theme.bg
-                //     border.color: Theme.border
-                //     border.width: 1
-                //     clip: true
-
-                //     Canvas {
-                //         id: mapCanvas
-                //         anchors.fill: parent
-                //         onPaint: {
-                //             var ctx = getContext("2d")
-                //             ctx.clearRect(0, 0, width, height)
-
-                //             // Subtle coordinate grid lines
-                //             ctx.strokeStyle = Theme.isDark ? "#1E242D" : "#E2E8F0"
-                //             ctx.lineWidth = 1
-                //             for (var x = 24; x < width; x += 32) {
-                //                 ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, height); ctx.stroke()
-                //             }
-                //             for (var y = 24; y < height; y += 32) {
-                //                 ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(width, y); ctx.stroke()
-                //             }
-
-                //             // Stylized road lines
-                //             ctx.strokeStyle = Theme.isDark ? "#2A323E" : "#CBD5E1"
-                //             ctx.lineWidth = 4
-                //             ctx.beginPath()
-                //             ctx.moveTo(0, height * 0.65)
-                //             ctx.quadraticCurveTo(width * 0.45, height * 0.45, width, height * 0.25)
-                //             ctx.stroke()
-
-                //             ctx.beginPath()
-                //             ctx.moveTo(width * 0.35, 0)
-                //             ctx.lineTo(width * 0.62, height)
-                //             ctx.stroke()
-                //         }
-
-                //         Connections {
-                //             target: Theme
-                //             function onIsDarkChanged() { mapCanvas.requestPaint() }
-                //         }
-                //     }
-
-                //     // Translucent Uncertainty Radius Circle
-                //     Rectangle {
-                //         anchors.centerIn: parent
-                //         width: Math.min(150, Math.max(46, root.uncertaintyMeters * 4))
-                //         height: width
-                //         radius: width / 2
-                //         color: Qt.rgba(0.0, 0.89, 1.0, 0.14)
-                //         border.color: Theme.accent
-                //         border.width: 1.5
-                //     }
-
-                //     // Center GPS Pin Marker
-                //     Rectangle {
-                //         anchors.centerIn: parent
-                //         width: 16; height: 16; radius: 8
-                //         color: Theme.accent
-                //         border.color: Theme.surface
-                //         border.width: 3
-                //     }
-
-                //     // Radius Badge (Top-Right)
-                //     Rectangle {
-                //         anchors.top: parent.top
-                //         anchors.right: parent.right
-                //         anchors.margins: 8
-                //         implicitWidth: radLbl.implicitWidth + 14
-                //         implicitHeight: 22
-                //         radius: 11
-                //         color: Theme.surface
-                //         border.color: Theme.border; border.width: 1
-
-                //         Label {
-                //             id: radLbl
-                //             anchors.centerIn: parent
-                //             text: "~" + root.uncertaintyMeters + "m radius"
-                //             font.pixelSize: 10; font.bold: true; font.family: "Monospace"
-                //             color: Theme.accent
-                //         }
-                //     }
-
-                //     // Lat/Lng Pill (Bottom-Left)
-                //     Rectangle {
-                //         anchors.bottom: parent.bottom
-                //         anchors.left: parent.left
-                //         anchors.margins: 8
-                //         implicitWidth: coordLbl.implicitWidth + 14
-                //         implicitHeight: 22
-                //         radius: 6
-                //         color: Theme.surface
-                //         border.color: Theme.border; border.width: 1
-
-                //         Label {
-                //             id: coordLbl
-                //             anchors.centerIn: parent
-                //             text: root.lastLat.toFixed(4) + "°N, " + root.lastLng.toFixed(4) + "°E"
-                //             font.pixelSize: 10; font.family: "Monospace"
-                //             color: Theme.textSecondary
-                //         }
-                //     }
-                // }
-
                 // Embedded Interactive Map + "Open in Google Maps" Button
                 Rectangle {
                     Layout.fillWidth: true
@@ -377,12 +269,7 @@ Flickable {
                         }
                         MouseArea {
                             anchors.fill: parent
-                            onClicked: {
-                                // root.uncertaintyMeters = Math.floor(8 + Math.random() * 22)
-                                // root.lastSeenTime = "Just now (RSSI -85 dBm)"
-                                BleClient.dropManualPin()
-                                mapCanvas.requestPaint()
-                            }
+                            onClicked: BleClient.dropManualPin()
                         }
                     }
                 }
