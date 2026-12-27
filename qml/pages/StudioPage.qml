@@ -84,7 +84,7 @@ Flickable {
             used[localGifModel.get(j).gifId] = true
         }
 
-        const cursor = Math.max(root.firstUserGifId, AppSettings.nextGifId)
+        const cursor = Math.max(root.firstUserGifId, Number(AppSettings.nextGifId) || 0)
         const startOffSet = (cursor - root.firstUserGifId) % size
         for(let k = 0;k<size;k++){
             const candidate = root.firstUserGifId + (startOffSet + k)%size
