@@ -59,27 +59,45 @@ Flickable {
     }
 
     function getLabelForId(idStr) {
-        try {
-            let map = JSON.parse(AppSettings.gifNamesJson)
-            if (map[idStr]) return map[idStr]
-        } catch (e) {}
+        // Reading count makes bingdings re-evaluate when the library reloads
+        const count = localGifModel.count
+        const id = Number(idStr)
+        for(let i=0;i<count;i++){
+            const row = localGifModel.get(i)
+            if(row.gifId === id) return row.gifName;
+        }
+
         return idStr === "1" ? "Default UPI QR" : ("Animation #" + idStr)
     }
 
-    function setLabelForId(idStr, label) {
-        var map = {}
-        try { map = JSON.parse(AppSettings.gifNamesJson) } catch (e) {}
-        map[idStr] = label
-        AppSettings.gifNamesJson = JSON.stringify(map)
-    }
+    // IDs below 10 are reserved for built-in cards
+    readonly property int firstUserGifId: 10
+    readonly property int lastUserGifId: 999
 
     function nextAvailableId() {
-        var maxId = 9
-        for (var i = 0; i < BleClient.gifIds.length; i++) {
-            var val = parseInt(BleClient.gifIds[i])
-            if (!isNaN(val) && val > maxId) maxId = val
+        const size = root.lastUserGifId - root.firstUserGifId + 1
+        const used = {}
+        for(let i=0;i<BleClient.gifIds.length;i++){
+            used[parseInt(BleClient.gifIds[i])] = true
         }
-        return maxId + 1
+        for(let j=0;j<localGifModel.count;j++){
+            used[localGifModel.get(j).gifId] = true
+        }
+
+        const cursor = Math.max(root.firstUserGifId, Number(AppSettings.nextGifId) || 0)
+        const startOffSet = (cursor - root.firstUserGifId) % size
+        for(let k = 0;k<size;k++){
+            const candidate = root.firstUserGifId + (startOffSet + k)%size
+            if(!used[candidate]) return candidate
+        }
+        return -1
+    }
+
+    Connections{
+        target: BleClient
+        function onCommandFailed(msg){
+            root.animStatusMsg = "KeyChain error: " + msg
+        }
     }
 
     function saveLocalOrderAndDefault(idsArray, defId) {

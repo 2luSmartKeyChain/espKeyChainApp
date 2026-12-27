@@ -24,6 +24,15 @@ QtObject {
 
     property alias backupFolderUri: storageStore.backupFolderUri
 
+    // Cursor for next gif ID
+    property alias nextGifId: gifStore.nextGifId
+
+    property Settings _gifStore: Settings{
+        id: gifStore
+        category: "gif_library"
+        property int nextGifId: 0
+    }
+
     property Settings _uiStore: Settings {
         id: uiStore
         category: "appearance"

@@ -72,8 +72,7 @@ Flickable {
     function fetchWeatherAndSync() {
         var lat = BleClient.lastLat.toFixed(4)
         var lng = BleClient.lastLng.toFixed(4)
-        var url = "https://open-meteo.com" + lat
-                  + "&longitude=" + lng + "&current_weather=true"
+        var url = "https://api.open-meteo.com/v1/forecast?latitude=" + lat + "&longitude=" + lng + "&current_weather=true"
 
         var xhr = new XMLHttpRequest()
         xhr.onreadystatechange = function() {

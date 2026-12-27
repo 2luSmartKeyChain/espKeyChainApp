@@ -87,6 +87,7 @@ signals:
     void lastLocationChanged();
     void infoUpdated();
     void ringPhoneRequested();
+    void commandFailed(const QString &message);
 
 private slots:
     void onDeviceDiscovered(const QBluetoothDeviceInfo &info);
@@ -144,11 +145,12 @@ private:
     bool m_autoCycle = false;
 
     QString m_rxBuffer;
+    qint64 m_lastPersistMs = 0;
 
     void connectToDevice(const QBluetoothDeviceInfo &info);
     void setStatus(const QString &text, bool scanning, bool connected);
     void parseIncomingEvent(const QString &msg);
     void setGpsAccuracyMode(bool highAccuracy);
     void loadSavedLocation();
-    void saveCurrentLocationPin(int rssiForRadius);
+    void saveCurrentLocationPin(int rssiForRadius, bool persist = false);
 };
